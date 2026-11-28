@@ -1,0 +1,14 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "bizia-lunch-map",
+	"compatibility_date": "2026-11-27",
+	"assets": {},
+	"d1_databases": [
+		{
+			"binding": "my_app_db",
+			"database_name": "my-app-db",
+			"database_id": "41f0ae76-7f1d-46e7-9d1e-f9dfe1b8eeed",
+			"remote": true
+		}
+	]
+}
