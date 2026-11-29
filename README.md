@@ -1,6 +1,6 @@
 # Bizia LunchMap
 
-福岡市博多区周辺の架空ランチ候補を検索し、一覧・地図代替表示・詳細モーダルで比較できる React + Vite アプリです。公開先は Cloudflare Workers です。現在の画面は `PLAN.md` の Phase 1〜2 に相当するモックデータを表示します。
+北九州市小倉北区の架空ランチ候補を検索し、一覧・地図・詳細モーダルで比較できる React + Vite アプリです。地図には OpenStreetMap を元にした Protomaps Light を使い、小倉北区と表示範囲内の海を描画します。公開先は Cloudflare Workers です。
 
 Node.js 22.12 以上を使用し、以下のコマンドはリポジトリのルートで実行してください。
 
@@ -10,6 +10,11 @@ npm run dev
 ```
 
 品質確認は `npm run lint`、`npm test`、`npm run build` で行います。ビルドには型チェックが含まれます。
+
+## 地図データ
+
+- `public/maps/kokurakita.pmtiles` は、[Protomaps の2026年11月28日ビルド](https://build.protomaps.com/20261128.pmtiles) からアプリの表示範囲に重なるタイル（ズーム10〜15）を抽出したものです。地図データの出典は [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) です。地図ラベル用のフォントとアイコンは Protomaps の公式配信先から読み込みます。
+- 行政界には [『歴史的行政区域データセットβ版』（CODH作成） doi:10.20676/00000447](https://geoshape.ex.nii.ac.jp/city/resource/40106A1974.html) の2023年1月1日時点の GeoJSON（元データは国土交通省の[国土数値情報「行政区域データ」](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2023.html)）を使用しています。
 
 ## Cloudflare Workers で公開
 
