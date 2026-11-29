@@ -3,9 +3,9 @@ export type RestaurantArea = "小倉駅" | "西小倉駅" | "旦過";
 export type Restaurant = {
   id: string;
   name: string;
-  area: RestaurantArea;
+  area: string;
   address: string;
-  category: "和食" | "洋食" | "麺" | "カフェ" | "多国籍";
+  category: string;
   budgetMin: number | null;
   budgetMax: number | null;
   description: string;
@@ -16,4 +16,40 @@ export type Restaurant = {
   location: [latitude: number, longitude: number];
 };
 
+export type RestaurantSummary = Pick<Restaurant, "id" | "name" | "area" | "category" | "budgetMin" | "budgetMax" | "location">;
+export type RestaurantPage = { items: RestaurantSummary[]; total: number; page: number; pageSize: number };
+export type PublishedPhoto = { id: string; url: string };
+export type PhotoGallery = { photos: PublishedPhoto[]; photoTotal: number; photoPage: number; photoPageSize: number };
+export type RestaurantDetailData = Restaurant & {
+  rating: { average: number | null; count: number };
+} & PhotoGallery;
+
 export type SearchFilters = { area: string; q: string; category: string; maxBudget: string; sort: string };
+export type Nearby = { latitude: number; longitude: number; radius: number };
+export type Bounds = [west: number, south: number, east: number, north: number];
+
+export type BusinessDay = {
+  weekday: number;
+  ranges: { opens: number; closes: number; nextDay: boolean }[];
+};
+export type RestaurantInput = {
+  name: string | null;
+  areaId: string | null;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  budgetMin: number | null;
+  budgetMax: number | null;
+  description: string | null;
+  phone: string | null;
+  website: string | null;
+  checkedAt: string | null;
+  status: "draft" | "published" | "archived";
+  categoryIds: string[];
+  businessDays: BusinessDay[];
+};
+export type AdminRestaurant = RestaurantInput & { id: string; version: number };
+export type Catalog = {
+  areas: { id: string; name: string; latitude: number; longitude: number; radius: number }[];
+  categories: { id: string; name: string }[];
+};

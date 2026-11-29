@@ -1,15 +1,22 @@
 # Bizia LunchMap
 
-北九州市小倉北区の架空ランチ候補を検索し、一覧・地図・詳細モーダルで比較できる React + Vite アプリです。地図には OpenStreetMap を元にした Protomaps Light を使い、小倉北区と表示範囲内の海を描画します。公開先は Cloudflare Workers です。
+北九州市小倉北区のランチ店を一覧・地図・詳細パネルで探せる React + Vite アプリです。運営側が D1 に店舗情報を登録し、利用者はログインなしで評価や食事写真を投稿できます。写真ファイルは非公開の Cloudflare R2 に保存し、運営側が公開した写真を店舗詳細に表示します。地図は OpenStreetMap を元にした Protomaps Light です。
 
 Node.js 22.12 以上を使用し、以下のコマンドはリポジトリのルートで実行してください。
 
 ```bash
 npm ci
+npm run db:init:local
 npm run dev
 ```
 
 品質確認は `npm run lint`、`npm test`、`npm run build` で行います。ビルドには型チェックが含まれます。
+
+### ローカルの管理画面
+
+`.dev.vars.example` を参考に、ルートの `.dev.vars` に `ADMIN_DEV_TOKEN` を設定します。24文字以上の十分にランダムな値を使い、設定後に開発サーバーを再起動します。ローカルの `/admin/login` でその値を入力すると、店舗一覧・登録・投稿管理を利用できます。
+
+D1 の初期化で小倉北区のエリアとカテゴリが作成されます。公開店舗は管理画面で入力します。公開画面に表示されるのは掲載状態が「公開」の店舗です。テスト用の架空店舗は投入しません。
 
 ## 地図データ
 
@@ -27,10 +34,18 @@ npm run preview
 
 Cloudflare にログインし、公開するアカウントで次を実行します。公開先の URL は Wrangler が表示します。
 
+`wrangler.jsonc` の D1 と R2 バケットが公開環境に存在することを確認します。R2 バケット `bizia-lunchmap-food-photos` は非公開にします。D1 には最初に基本定義を適用し、続けてマイグレーションを実行します。
+
 ```bash
 npx wrangler login
+npx wrangler d1 execute my_app_db --remote --file=./schema.sql
+npx wrangler d1 migrations apply my_app_db --remote
 npm run deploy
 ```
+
+管理者向けには同じ Cloudflare Access アプリで `/admin`、`/admin/*`、`/api/admin/*` を保護し、Worker に `ACCESS_TEAM_DOMAIN`（`https://<team>.cloudflareaccess.com`）と `ACCESS_AUDIENCE`（そのアプリの AUD）を設定します。許可する管理者は D1 の `admin_users` に `provider = 'cloudflare-access'`、`provider_user_id = 検証済みのAccessトークンのsub`、`enabled = 1` で登録します。 [Cloudflare Access のトークン検証](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+
+ローカル用の `ADMIN_DEV_TOKEN` は公開環境の設定に含めません。検索エンジン向けの `noindex` はHTMLとWorkerのレスポンスに設定済みです。
 
 Cloudflare Workers Builds を利用する場合はリポジトリのルートを指定し、ビルドコマンドを `npm run build`、デプロイコマンドを `npx wrangler deploy` に設定します。
 
@@ -42,10 +57,10 @@ GitHub リポジトリの **Settings → Secrets and variables → Actions** に
 
 ## ローカル D1 の初期化
 
-次を実行すると、`my_app_db` バインディングのローカル D1 に `schema.sql` を適用します。既存のローカルデータは引き続き `my-app/.wrangler/state` を使用します。
+次を実行すると、`my_app_db` バインディングのローカル D1 に `schema.sql` と未適用のマイグレーションを適用します。ローカルD1とR2の開発データは `my-app/.wrangler/state` に保存されます。
 
 ```bash
 npm run db:init:local
 ```
 
-表示される店舗・住所・電話番号・URLはすべてUI検証用の架空データで、実在の店舗情報として利用できません。
+評価は5段階で、平均と件数を店舗詳細に表示します。食事写真はJPEG・PNG・WebPの1枚5 MBまでで、確認後に公開されます。

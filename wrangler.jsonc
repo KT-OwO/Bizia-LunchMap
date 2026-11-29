@@ -2,13 +2,20 @@
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "bizia-lunch-map",
 	"compatibility_date": "2026-11-27",
-	"assets": {},
+	"main": "src/worker/index.ts",
+	"assets": {
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api", "/api/*"]
+	},
 	"d1_databases": [
 		{
 			"binding": "my_app_db",
 			"database_name": "my-app-db",
-			"database_id": "41f0ae76-7f1d-46e7-9d1e-f9dfe1b8eeed",
-			"remote": true
+			"database_id": "41f0ae76-7f1d-46e7-9d1e-f9dfe1b8eeed"
 		}
-	]
+	],
+	"r2_buckets": [
+		{ "binding": "FOOD_PHOTOS", "bucket_name": "bizia-lunchmap-food-photos" }
+	],
+	"triggers": { "crons": ["17 * * * *"] }
 }

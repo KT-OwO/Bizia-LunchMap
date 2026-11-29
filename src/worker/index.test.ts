@@ -1,0 +1,144 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import worker from "./index";
+import type { Env } from "./http";
+
+const schema = readFileSync(new URL("../../schema.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../../migrations/0001_posting.sql", import.meta.url), "utf8");
+const token = "local-test-token-for-workers-only";
+const databases: DatabaseSync[] = [];
+
+function fixture() {
+  const sqlite = new DatabaseSync(":memory:");
+  databases.push(sqlite);
+  sqlite.exec(schema);
+  sqlite.exec(migration);
+  function prepare(sql: string) {
+    function bind(...values: SQLInputValue[]) {
+      const statement = sqlite.prepare(sql);
+      return {
+        all: () => ({ results: statement.all(...values), meta: { changes: Number(sqlite.prepare("SELECT changes() AS total").get()?.total) } }),
+        run: () => ({ meta: statement.run(...values) }),
+        first: () => statement.get(...values) ?? null,
+      };
+    }
+    return { ...bind(), bind };
+  }
+  const db = {
+    prepare,
+    async batch(statements: ReturnType<ReturnType<typeof prepare>["bind"]>[]) {
+      sqlite.exec("BEGIN");
+      try {
+        const results = statements.map((statement) => statement.all());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+  const objects = new Map<string, Uint8Array>();
+  const bucket = {
+    async put(key: string, bytes: Uint8Array) { objects.set(key, bytes); },
+    async delete(key: string) { objects.delete(key); },
+    async get(key: string) {
+      const data = objects.get(key);
+      return data && { body: new Blob([new Uint8Array(data)]).stream(), httpEtag: '"test"' };
+    },
+  };
+  const env = { my_app_db: db, FOOD_PHOTOS: bucket, ADMIN_DEV_TOKEN: token } as unknown as Env;
+  const call = (path: string, method = "GET", data?: unknown, admin = false) => {
+    const headers = new Headers();
+    if (admin) headers.set("Authorization", `Bearer ${token}`);
+    if (data) headers.set("Content-Type", data instanceof Blob ? data.type : "application/json");
+    const body = data instanceof Blob ? data : data === undefined ? undefined : JSON.stringify(data);
+    return worker.fetch(new Request(`http://localhost${path}`, { method, headers, body }), env);
+  };
+  return { call, objects, env };
+}
+
+afterEach(() => { for (const database of databases.splice(0)) database.close(); });
+
+const store = {
+  name: "テスト食堂", areaId: "kokura", address: "小倉北区の検証用住所",
+  latitude: 33.882213, longitude: 130.880622, checkedAt: "2026-11-29",
+  budgetMin: 900, budgetMax: 1200, categoryIds: ["japanese", "noodles"],
+  businessDays: [{ weekday: 1, ranges: [{ opens: 660, closes: 900, nextDay: false }] }, { weekday: 2, ranges: [] }],
+};
+
+describe("LunchMap Worker", () => {
+  it("requires administrator privileges and only exposes published stores", async () => {
+    const { call, env } = fixture();
+    const endpoint = "/api/admin/restaurants";
+    expect((await call(endpoint, "POST", { ...store, status: "draft" })).status).toBe(401);
+    expect((await worker.fetch(new Request("https://example.test/api/admin/session", {
+      headers: { Authorization: `Bearer ${token}` },
+    }), env)).status).toBe(401);
+    expect((await worker.fetch(new Request("http://localhost/api/admin/restaurants", {
+      method: "POST", headers: { Origin: "https://example.test", Authorization: `Bearer ${token}` },
+    }), env)).status).toBe(403);
+    const created = await call(endpoint, "POST", { ...store, status: "draft" }, true);
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    expect((await call(`/api/restaurants/${id}`)).status).toBe(404);
+    expect((await call(`${endpoint}/${id}`, "PATCH", { ...store, status: "published", version: 1 }, true)).status).toBe(200);
+    expect((await call(`${endpoint}/${id}`, "PATCH", { ...store, categoryIds: [], businessDays: [], status: "published", version: 1 }, true)).status).toBe(409);
+    const details = await (await call(`/api/restaurants/${id}`)).json();
+    expect(details.category).toContain("和食");
+    expect(details.hours).toContain("月 11:00〜15:00");
+    expect(details.hours).toContain("火 定休");
+    const search = await (await call("/api/restaurants?category=noodles&maxBudget=1200&area=kokura")).json();
+    expect(search.total).toBe(1);
+    const nearby = await (await call("/api/restaurants/nearby?sort=distance", "POST", { latitude: 33.882213, longitude: 130.880622, radius: 250 })).json();
+    expect(nearby.items[0].id).toBe(id);
+  });
+
+  it("publishes anonymous ratings and serves photos only after moderation", async () => {
+    const { call, objects } = fixture();
+    const created = await call("/api/admin/restaurants", "POST", { ...store, status: "published" }, true);
+    const { id } = await created.json();
+    expect(created.status).toBe(201);
+    const detail = `/api/restaurants/${id}`;
+    const rating = await call(`${detail}/ratings`, "POST", { score: 4 });
+    expect(rating.status).toBe(201);
+    expect((await call(`${detail}/ratings`, "POST", { score: 6 })).status).toBe(400);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+    const pngWithoutPixels = Buffer.concat([png.subarray(0, 33), png.subarray(-12)]);
+    const damagedPng = Buffer.from(png);
+    damagedPng[44] ^= 1;
+    for (const bytes of [pngWithoutPixels, damagedPng]) {
+      expect((await call(`${detail}/photos`, "POST", new Blob([bytes], { type: "image/png" }))).status).toBe(415);
+    }
+    const webpWithoutFrame = Buffer.from("524946461600000057454250565038580a00000000000000000000000000", "hex");
+    const jpegWithoutScan = Buffer.from("ffd8ffe0000300ffc0000b080001000101011100ffd9", "hex");
+    for (const [bytes, type] of [[webpWithoutFrame, "image/webp"], [jpegWithoutScan, "image/jpeg"]] as const) {
+      expect((await call(`${detail}/photos`, "POST", new Blob([bytes], { type }))).status).toBe(415);
+    }
+    expect(objects.size).toBe(0);
+    const upload = await call(`${detail}/photos`, "POST", new Blob([png], { type: "image/png" }));
+    expect(upload.status).toBe(201);
+    expect(objects.size).toBe(1);
+    const { id: photoId } = await upload.json();
+    const photo = `/api/photos/${photoId}`;
+    const moderation = `/api/admin/photos/${photoId}`;
+    expect((await call(photo)).status).toBe(404);
+    expect((await call(moderation)).status).toBe(401);
+    expect((await call(moderation, "GET", undefined, true)).status).toBe(200);
+    expect((await call(moderation, "PATCH", { status: "published" }, true)).status).toBe(200);
+    const publicPhoto = await call(photo);
+    expect(publicPhoto.headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(publicPhoto.headers.get("Content-Type")).toBe("image/png");
+    expect(Buffer.from(await publicPhoto.arrayBuffer())).toEqual(png);
+    const publicDetails = await (await call(detail)).json();
+    expect(publicDetails.rating).toEqual({ average: 4, count: 1 });
+    expect(publicDetails.photos).toEqual([{ id: photoId, url: photo }]);
+    expect(await (await call(`${detail}/photos?page=2`)).json()).toMatchObject({
+      photos: [{ id: photoId, url: photo }], photoTotal: 1, photoPage: 1, photoPageSize: 24,
+    });
+    expect((await call(moderation, "PATCH", { status: "rejected" }, true)).status).toBe(200);
+    expect((await call(photo)).status).toBe(404);
+    expect(objects.size).toBe(0);
+  });
+});

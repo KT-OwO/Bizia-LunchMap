@@ -1,17 +1,20 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
-import { areaOptions, categories, restaurants } from "./mock-data";
+import { ApiError, useApi } from "./api";
+import { areaOptions, categories } from "./areas";
 import { MapPanel } from "./MapPanel";
-import { budgetLabel, searchRestaurants } from "./search";
-import type { Restaurant, SearchFilters } from "./types";
+import { RestaurantDetail } from "./RestaurantDetail";
+import { budgetLabel } from "./search";
+import type { Bounds, Nearby, RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
 
-const PAGE_SIZE = 20;
+const noRestaurants: RestaurantSummary[] = [];
 const SEARCH_CHANGE = "lunchmap:searchchange";
+const documentScope = window.performance.timeOrigin;
 
 function subscribeToSearch(onChange: () => void) {
   window.addEventListener("popstate", onChange);
@@ -23,7 +26,9 @@ function subscribeToSearch(onChange: () => void) {
 }
 
 function getSearch() {
-  return window.location.search;
+  const state = window.history.state;
+  const storedSearch = state?.lunchMapDocument === documentScope && typeof state.lunchMapSearch === "string" ? state.lunchMapSearch : "";
+  return window.location.search || storedSearch;
 }
 
 function getServerSearch() {
@@ -43,65 +48,120 @@ function paramsToFilters(params: URLSearchParams): SearchFilters {
 export function LunchMap() {
   const search = useSyncExternalStore(subscribeToSearch, getSearch, getServerSearch);
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
-  const filters = useMemo(() => paramsToFilters(searchParams), [searchParams]);
+  const browsingSearch = useMemo(() => {
+    const params = new URLSearchParams(search);
+    params.delete("restaurant");
+    return params.toString();
+  }, [search]);
+  const filters = useMemo(() => paramsToFilters(new URLSearchParams(browsingSearch)), [browsingSearch]);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const modalEntry = useRef<string | null>(null);
+  const [nearby, setNearby] = useState<Nearby>();
+  const [locationMessage, setLocationMessage] = useState("");
+  const [locating, setLocating] = useState(false);
 
-  const results = useMemo(() => searchRestaurants(restaurants, filters), [filters]);
-  const requestedPage = Math.max(1, Math.floor(Number(searchParams.get("page"))) || 1);
-  const pageCount = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
-  const page = Math.min(requestedPage, pageCount);
-  const pageItems = useMemo(() => results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [results, page]);
+  const requestParams = new URLSearchParams(browsingSearch);
+  requestParams.delete("view");
+  const results = useApi<RestaurantPage>(`/api/restaurants${nearby ? "/nearby" : ""}?${requestParams}`, nearby && JSON.stringify(nearby));
+  const pageItems = results.data?.items ?? noRestaurants;
+  const page = results.data?.page ?? 1;
+  const pageCount = results.data ? Math.ceil(results.data.total / results.data.pageSize) : 0;
   const selectedId = searchParams.get("restaurant");
-  const selected = selectedId ? restaurants.find((item) => item.id === selectedId) : undefined;
+  const detail = useApi<RestaurantDetailData>(selectedId ? `/api/restaurants/${encodeURIComponent(selectedId)}` : null);
+  const selected = detail.data ?? pageItems.find((item) => item.id === selectedId);
   const view = searchParams.get("view") === "list" ? "list" : "map";
 
   function navigate(updates: Record<string, string | null>, method: "push" | "replace" = "push", modalToken?: string) {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(getSearch());
+    const previousSearch = params.toString();
     Object.entries(updates).forEach(([key, value]) => value ? params.set(key, value) : params.delete(key));
     const url = params.size ? `/?${params.toString()}` : "/";
-    if (url === window.location.pathname + window.location.search) return;
-    const state = modalToken ? { lunchMapModal: modalToken } : null;
+    // Closing detail may leave the list and filter state in history at the bare top URL.
+    if (url === window.location.pathname + window.location.search && params.toString() === previousSearch) return;
+    const previousState = window.history.state;
+    const state = modalToken ? {
+      lunchMapModal: modalToken,
+      lunchMapFromTop: method === "replace"
+        ? previousState?.lunchMapModal === modalToken && previousState.lunchMapFromTop
+        : window.location.pathname === "/" && !window.location.search,
+    } : null;
     if (method === "push") window.history.pushState(state, "", url);
     else window.history.replaceState(state, "", url);
     window.dispatchEvent(new Event(SEARCH_CHANGE));
   }
 
-  function openRestaurant(item: Restaurant, trigger: HTMLElement) {
+  function openRestaurant(item: RestaurantSummary, trigger: HTMLElement) {
     triggerRef.current = trigger;
     modalEntry.current ??= String(window.performance.timeOrigin);
-    navigate({ restaurant: item.id }, "push", modalEntry.current);
+    navigate({ restaurant: item.id }, selectedId ? "replace" : "push", modalEntry.current);
+  }
+
+  function searchNearby() {
+    if (!navigator.geolocation) {
+      setLocationMessage("このブラウザーでは現在地を取得できません。");
+      return;
+    }
+    setLocating(true);
+    setLocationMessage("現在地を取得中です。");
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setNearby({ latitude: coords.latitude, longitude: coords.longitude, radius: 1000 });
+      setLocationMessage("現在地から約1 kmの店舗を検索しています。");
+      setLocating(false);
+      navigate({ area: null, bounds: null, page: null, sort: "distance" });
+    }, (error) => {
+      setLocating(false);
+      setLocationMessage(error.code === 1 ? "現在地の利用が許可されませんでした。エリアを選んで検索できます。" : "現在地を取得できませんでした。もう一度お試しください。");
+    }, { timeout: 8000, maximumAge: 30_000 });
+  }
+
+  function searchBounds(bounds: Bounds) {
+    setNearby(undefined);
+    setLocationMessage("");
+    navigate({ bounds: bounds.map((value) => value.toFixed(7)).join(","), area: null, sort: filters.sort === "distance" ? null : filters.sort, page: null, view: "list" });
+  }
+
+  function clearSearch() {
+    setNearby(undefined);
+    setLocationMessage("");
+    navigate({ area: null, q: null, category: null, maxBudget: null, sort: null, page: null, bounds: null });
   }
 
   function closeRestaurant() {
     if (!selectedId) return;
-    dialogRef.current?.close();
-    document.body.classList.remove("modal-open");
-    if (modalEntry.current && window.history.state?.lunchMapModal === modalEntry.current) {
+    const state = window.history.state;
+    if (modalEntry.current && state?.lunchMapModal === modalEntry.current && state.lunchMapFromTop) {
       window.history.back();
     } else {
-      navigate({ restaurant: null }, "replace");
+      // Keep the visible results and map view when the address returns to the top page.
+      window.history.replaceState(browsingSearch ? { lunchMapSearch: browsingSearch, lunchMapDocument: documentScope } : null, "", "/");
+      window.dispatchEvent(new Event(SEARCH_CHANGE));
     }
-    window.setTimeout(() => (triggerRef.current?.isConnected ? triggerRef.current.focus() : document.querySelector<HTMLElement>("#results-heading")?.focus()), 0);
   }
+
+  const dismissOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      closeRestaurant();
+    }
+  });
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (selectedId) {
-      if (!dialog.open) dialog.showModal();
-      document.body.classList.add("modal-open");
+      if (!dialog.open) dialog.show();
+      window.addEventListener("keydown", dismissOnEscape);
+      return () => window.removeEventListener("keydown", dismissOnEscape);
     } else if (!selectedId && dialog.open) {
       dialog.close();
-      document.body.classList.remove("modal-open");
-      window.setTimeout(() => triggerRef.current?.focus(), 0);
+      const focusTarget = triggerRef.current?.isConnected ? triggerRef.current : document.querySelector<HTMLElement>("#results-heading");
+      focusTarget?.focus({ preventScroll: true });
     }
-    return () => document.body.classList.remove("modal-open");
   }, [selectedId]);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-detail-open={selectedId ? "" : undefined}>
       <main className="map-workspace" data-view={view}>
         <div className="map-sidebar">
           <header className="site-header">
@@ -118,19 +178,26 @@ export function LunchMap() {
           </header>
 
           <div className="sidebar-content">
-            <SearchPanel key={JSON.stringify(filters)} filters={filters} navigate={navigate} />
+            <SearchPanel key={JSON.stringify([filters, Boolean(nearby)])} filters={filters} navigate={navigate} nearby={Boolean(nearby)}
+              locating={locating} locationMessage={locationMessage} onNearby={searchNearby} onClearNearby={() => {
+                setNearby(undefined);
+                setLocationMessage("");
+                navigate({ sort: filters.sort === "distance" ? null : filters.sort, page: null });
+              }} />
             <div className="results-toolbar">
-              <h2 id="results-heading" tabIndex={-1}>検索結果 <span aria-live="polite">{results.length}件</span></h2>
-              <p>サンプル店舗</p>
+              <h2 id="results-heading" tabIndex={-1}>検索結果 <span aria-live="polite">{results.data && `${results.data.total}件`}</span></h2>
+              {searchParams.has("bounds") && <Button type="button" size="s" variant="ghost" onClick={() => navigate({ bounds: null, page: null })}>範囲を解除</Button>}
             </div>
             <section className="restaurant-list" aria-labelledby="results-heading">
-              {pageItems.length ? pageItems.map((item) => (
+              {results.loading ? <p role="status">店舗を読み込んでいます…</p> : results.error ? (
+                <div className="empty-state"><p role="alert">{results.error.message}</p><Button type="button" onClick={results.reload}>再試行</Button></div>
+              ) : pageItems.length ? pageItems.map((item) => (
                 <RestaurantCard key={item.id} item={item} selected={item.id === selectedId} onOpen={openRestaurant} />
               )) : (
                 <div className="empty-state">
                   <h3>条件に合うお店がありません</h3>
                   <p>エリアや予算を広げるか、キーワードを短くしてお試しください。</p>
-                  <Button type="button" variant="secondary" onClick={() => navigate({ area: null, q: null, category: null, maxBudget: null, sort: null, page: null })}>条件をクリア</Button>
+                  {(browsingSearch || nearby) && <Button type="button" variant="secondary" onClick={clearSearch}>条件をクリア</Button>}
                 </div>
               )}
               {pageCount > 1 && (
@@ -143,29 +210,44 @@ export function LunchMap() {
             </section>
           </div>
         </div>
-        <MapPanel items={pageItems} area={filters.area} onOpen={openRestaurant} />
+        <MapPanel items={pageItems} area={filters.area} selected={selected} nearby={nearby} dialogRef={dialogRef} onOpen={openRestaurant} onSearchBounds={searchBounds} />
       </main>
 
-      <Dialog ref={dialogRef} aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }} onClick={(event) => { if (event.target === event.currentTarget) closeRestaurant(); }}>
+      <Dialog ref={dialogRef} className="restaurant-drawer" aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }}>
         <div className="dialog-card">
-          {selected ? <RestaurantDetail item={selected} onClose={closeRestaurant} /> : <div className="dialog-error"><p className="eyebrow">NOT FOUND</p><h2 id="restaurant-dialog-title">お店が見つかりません</h2><p>指定されたお店は存在しないか、現在は表示できません。</p><Button type="button" autoFocus onClick={closeRestaurant}>検索結果へ戻る</Button></div>}
+          <button type="button" className="dialog-close" aria-label="詳細を閉じる" onClick={closeRestaurant} autoFocus />
+          {detail.data ? <RestaurantDetail key={detail.data.id} item={detail.data} onRefresh={detail.reload} /> : (
+            <div className="dialog-error">
+              <h2 id="restaurant-dialog-title">{selected?.name ?? "店舗詳細"}</h2>
+              {detail.loading && <p role="status">店舗詳細を読み込んでいます…</p>}
+              {detail.error && <p role="alert">{detail.error.message}</p>}
+              {detail.error && !(detail.error instanceof ApiError && detail.error.status === 404) && <Button type="button" onClick={detail.reload}>再試行</Button>}
+            </div>
+          )}
         </div>
       </Dialog>
     </div>
   );
 }
-
-function SearchPanel({ filters, navigate }: { filters: SearchFilters; navigate: (updates: Record<string, string | null>, method?: "push" | "replace") => void }) {
-  const [draft, setDraft] = useState(filters);
+function SearchPanel({ filters, navigate, nearby, locating, locationMessage, onNearby, onClearNearby }: {
+  filters: SearchFilters;
+  navigate: (updates: Record<string, string | null>) => void;
+  nearby: boolean;
+  locating: boolean;
+  locationMessage: string;
+  onNearby: () => void;
+  onClearNearby: () => void;
+}) {
+  const [draft, setDraft] = useState({ ...filters, sort: !nearby && filters.sort === "distance" ? "name" : filters.sort });
 
   function submitSearch(event: FormEvent) {
     event.preventDefault();
-    navigate({ ...draft, page: null, restaurant: null });
+    navigate({ ...draft, page: null });
   }
 
   return (
     <form className="search-panel" onSubmit={submitSearch} aria-label="ランチ検索条件">
-      <TextInput label="店名・キーワード" id="query" type="search" placeholder="うどん、定食など" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+      <TextInput label="店名・キーワード" id="query" type="search" maxLength={120} placeholder="うどん、定食など" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
       <div className="filter-fields">
         <Select label="エリア" id="area" value={draft.area} onChange={(e) => setDraft({ ...draft, area: e.target.value })}>
           <option value="">小倉北区全体</option>
@@ -180,25 +262,26 @@ function SearchPanel({ filters, navigate }: { filters: SearchFilters; navigate: 
         </Select>
         <Select label="並び順" id="sort" value={draft.sort} onChange={(e) => setDraft({ ...draft, sort: e.target.value })}>
           <option value="name">店名順</option><option value="budget">予算が低い順</option>
+          {nearby && <option value="distance">現在地に近い順</option>}
         </Select>
       </div>
       <Button type="submit" className="search-submit">検索する</Button>
+      <Button type="button" variant="secondary" onClick={nearby ? onClearNearby : onNearby} disabled={locating}>
+        {nearby ? "現在地の検索を解除" : "現在地の近くを検索"}
+      </Button>
+      {locationMessage && <p className="search-message" role="status">{locationMessage}</p>}
     </form>
   );
 }
 
-function RestaurantCard({ item, selected, onOpen }: { item: Restaurant; selected: boolean; onOpen: (item: Restaurant, trigger: HTMLElement) => void }) {
+function RestaurantCard({ item, selected, onOpen }: { item: RestaurantSummary; selected: boolean; onOpen: (item: RestaurantSummary, trigger: HTMLElement) => void }) {
   return (
     <article className="restaurant-card">
       <button type="button" className={`restaurant-card__button ${selected ? "is-selected" : ""}`} onClick={(event) => onOpen(item, event.currentTarget)}>
-        <span className="restaurant-card__category">{item.category}</span>
+        <span className="restaurant-card__category">{item.category.split(" / ")[0] || "店舗"}</span>
         <span className="restaurant-card__info"><strong>{item.name}</strong><small>{item.area} · {budgetLabel(item)}</small></span>
         <span className="restaurant-card__arrow" aria-hidden="true">›</span>
       </button>
     </article>
   );
-}
-
-function RestaurantDetail({ item, onClose }: { item: Restaurant; onClose: () => void }) {
-  return <><div className="dialog-hero"><p>{item.area} · {item.category}</p><Button type="button" variant="ghost" size="s" className="dialog-close" aria-label="詳細を閉じる" onClick={onClose} autoFocus>×</Button></div><div className="dialog-content"><p className="eyebrow">RESTAURANT DETAIL</p><h2 id="restaurant-dialog-title">{item.name}</h2><p className="dialog-lead">{item.description}</p><dl className="detail-list"><div><dt>住所</dt><dd>{item.address}</dd></div><div><dt>ランチ予算</dt><dd>{budgetLabel(item)}</dd></div><div><dt>営業時間</dt><dd>{item.hours ?? "未確認（来店前にご確認ください）"}</dd></div>{item.phone && <div><dt>電話</dt><dd>{item.phone}</dd></div>}<div><dt>情報確認日</dt><dd>{item.checkedAt}</dd></div></dl>{item.website && <a className="mds--link" href={item.website} target="_blank" rel="noreferrer">公式サイト（デモ）を開く ↗</a>}<p className="dialog-disclaimer">この店舗情報はUI検証用の架空データです。</p></div></>;
 }

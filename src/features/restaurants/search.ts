@@ -13,6 +13,6 @@ export function searchRestaurants(items: Restaurant[], filters: SearchFilters) {
   return filtered.sort((a, b) => filters.sort === "budget" ? (a.budgetMax ?? Infinity) - (b.budgetMax ?? Infinity) : a.name.localeCompare(b.name, "ja"));
 }
 
-export function budgetLabel(item: Restaurant) {
+export function budgetLabel(item: Pick<Restaurant, "budgetMin" | "budgetMax">) {
   return item.budgetMin === null || item.budgetMax === null ? "予算未確認" : `¥${item.budgetMin.toLocaleString()}〜¥${item.budgetMax.toLocaleString()}`;
 }
