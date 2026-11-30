@@ -6,6 +6,7 @@ import type { Env } from "./http";
 
 const schema = readFileSync(new URL("../../schema.sql", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../migrations/0001_posting.sql", import.meta.url), "utf8");
+const detailMigration = readFileSync(new URL("../../migrations/0002_restaurant_detail.sql", import.meta.url), "utf8");
 const token = "local-test-token-for-workers-only";
 const databases: DatabaseSync[] = [];
 
@@ -14,6 +15,7 @@ function fixture() {
   databases.push(sqlite);
   sqlite.exec(schema);
   sqlite.exec(migration);
+  sqlite.exec(detailMigration);
   function prepare(sql: string) {
     function bind(...values: SQLInputValue[]) {
       const statement = sqlite.prepare(sql);
@@ -93,6 +95,31 @@ describe("LunchMap Worker", () => {
     expect(search.total).toBe(1);
     const nearby = await (await call("/api/restaurants/nearby?sort=distance", "POST", { latitude: 33.882213, longitude: 130.880622, radius: 250 })).json();
     expect(nearby.items[0].id).toBe(id);
+  });
+
+  it("stores display hours and tags separately from weekly hours and makes tags searchable", async () => {
+    const { call } = fixture();
+    const input = { ...store, categoryIds: ["noodles"], status: "published" };
+    const created = await call("/api/admin/restaurants", "POST", input, true);
+    expect(created.status).toBe(201);
+    const { id } = await created.json();
+    const edit = `/api/admin/restaurants/${id}`;
+    const detail = `/api/restaurants/${id}`;
+    const updated = await call(edit, "PATCH", { ...input, version: 1, openingHours: "11:00〜15:00", tags: [" ラーメン ", "豚骨", "ラーメン"] }, true);
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ openingHours: "11:00〜15:00", tags: ["ラーメン", "豚骨"] });
+    expect((await call(edit, "PATCH", { ...input, version: 1, openingHours: "変更前の版", tags: [] }, true)).status).toBe(409);
+    expect((await call(edit, "PATCH", { ...input, version: 2 }, true)).status).toBe(200);
+    expect(await (await call(detail)).json()).toMatchObject({
+      category: "麺類", openingHours: "11:00〜15:00", tags: ["ラーメン", "豚骨"],
+    });
+    for (const category of ["麺", "麺類"]) {
+      const query = new URLSearchParams({ q: "ラーメン", category });
+      expect(await (await call(`/api/restaurants?${query}`)).json()).toMatchObject({ total: 1 });
+    }
+    expect((await call(edit, "PATCH", { ...input, version: 3, tags: ["あ".repeat(33)] }, true)).status).toBe(400);
+    expect((await call(edit, "PATCH", { ...input, version: 3, openingHours: null, tags: [] }, true)).status).toBe(200);
+    expect(await (await call(detail)).json()).toMatchObject({ openingHours: null, tags: [] });
   });
 
   it("publishes anonymous ratings and serves photos only after moderation", async () => {

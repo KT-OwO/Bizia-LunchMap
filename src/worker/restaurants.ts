@@ -51,13 +51,14 @@ export async function searchPublished(db: D1Database, params: URLSearchParams, n
   }
   if (query) {
     if (query.length > 120) throw invalid("検索キーワードは120文字以内にしてください。");
-    conditions.push("instr(lower(r.name || ' ' || r.address || ' ' || COALESCE(r.description, '')), lower(?)) > 0");
-    values.push(query);
+    conditions.push(`(instr(lower(r.name || ' ' || r.address || ' ' || COALESCE(r.description, '')), lower(?)) > 0
+      OR EXISTS (SELECT 1 FROM restaurant_tags t WHERE t.restaurant_id = r.id AND instr(lower(t.name), lower(?)) > 0))`);
+    values.push(query, query);
   }
   if (category) {
     conditions.push(`EXISTS (SELECT 1 FROM restaurant_categories rc JOIN categories c ON c.id = rc.category_id
-      WHERE rc.restaurant_id = r.id AND (c.id = ? OR c.name = ?))`);
-    values.push(category, category);
+      WHERE rc.restaurant_id = r.id AND (c.id = ? OR c.name = ? OR (c.id = 'noodles' AND ? IN ('麺', '麺類'))))`);
+    values.push(category, category, category);
   }
   if (budget) {
     if (!Number.isSafeInteger(Number(budget)) || Number(budget) < 0) throw invalid("予算上限の指定が正しくありません。");
@@ -144,21 +145,26 @@ export async function getPublishedPhotos(db: D1Database, id: string, requestedPa
 }
 
 export async function getPublishedRestaurant(db: D1Database, id: string): Promise<RestaurantDetailData> {
-  type DetailRow = SummaryRow & { address: string; description: string | null; checkedAt: string; phone: string | null; website: string | null };
+  type DetailRow = SummaryRow & {
+    address: string; description: string | null; checkedAt: string; phone: string | null; website: string | null;
+    openingHours: string | null;
+  };
   const record = await db.prepare(`SELECT ${summaryFields}, r.address, r.description, r.phone, r.website_url AS website,
-    r.checked_at AS checkedAt ${fromRestaurant} WHERE r.id = ? AND r.status = 'published'`).bind(id).first<DetailRow>();
+    r.checked_at AS checkedAt, r.opening_hours AS openingHours
+    ${fromRestaurant} WHERE r.id = ? AND r.status = 'published'`).bind(id).first<DetailRow>();
   if (!record) throw missing();
 
-  const [days, rating, gallery] = await Promise.all([
+  const [days, rating, gallery, tags] = await Promise.all([
     getBusinessDays(db, id),
     db.prepare("SELECT AVG(score) AS average, COUNT(*) AS count FROM restaurant_ratings WHERE restaurant_id = ? AND visible = 1")
       .bind(id).first<RestaurantDetailData["rating"]>(),
     getPublishedPhotos(db, id),
+    getRestaurantTags(db, id),
   ]);
-  const { address, description, checkedAt, phone, website, ...summary } = record;
+  const { address, description, checkedAt, phone, website, openingHours, ...summary } = record;
   return {
     ...toSummary(summary), address, description: description ?? "", checkedAt, hours: hoursText(days),
-    phone: phone ?? undefined, website: website ?? undefined,
+    phone: phone ?? undefined, website: website ?? undefined, openingHours, tags,
     rating: rating ?? { average: null, count: 0 },
     ...gallery,
   };
@@ -166,15 +172,22 @@ export async function getPublishedRestaurant(db: D1Database, id: string): Promis
 
 export type AdminListItem = Pick<AdminRestaurant, "id" | "name" | "status" | "version">;
 
+async function getRestaurantTags(db: D1Database, id: string) {
+  const tags = await rows<{ name: string }>(db,
+    "SELECT name FROM restaurant_tags WHERE restaurant_id = ? ORDER BY display_order, name", id);
+  return tags.map(({ name }) => name);
+}
+
 export async function getAdminRestaurant(db: D1Database, id: string): Promise<AdminRestaurant> {
   const restaurant = await db.prepare(`SELECT id, version, name, status, area_id AS areaId, address, latitude,
     longitude, lunch_budget_min AS budgetMin, lunch_budget_max AS budgetMax, description, phone,
-    website_url AS website, checked_at AS checkedAt FROM restaurants WHERE id = ?`)
-    .bind(id).first<Omit<AdminRestaurant, "categoryIds" | "businessDays">>();
+    website_url AS website, checked_at AS checkedAt, opening_hours AS openingHours FROM restaurants WHERE id = ?`)
+    .bind(id).first<Omit<AdminRestaurant, "categoryIds" | "businessDays" | "tags">>();
   if (!restaurant) throw missing();
-  const [categories, businessDays] = await Promise.all([
+  const [categories, businessDays, tags] = await Promise.all([
     rows<{ id: string }>(db, "SELECT category_id AS id FROM restaurant_categories WHERE restaurant_id = ? ORDER BY category_id", id),
     getBusinessDays(db, id),
+    getRestaurantTags(db, id),
   ]);
-  return { ...restaurant, categoryIds: categories.map(({ id: categoryId }) => categoryId), businessDays };
+  return { ...restaurant, categoryIds: categories.map(({ id: categoryId }) => categoryId), businessDays, tags };
 }

@@ -39,7 +39,7 @@ function paramsToFilters(params: URLSearchParams): SearchFilters {
   return {
     area: areaOptions.find((area) => area === params.get("area")) ?? "",
     q: params.get("q") ?? "",
-    category: params.get("category") ?? "",
+    category: params.get("category") === "麺" ? "麺類" : params.get("category") ?? "",
     maxBudget: params.get("maxBudget") ?? "",
     sort: params.get("sort") ?? "name",
   };

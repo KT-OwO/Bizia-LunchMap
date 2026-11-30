@@ -89,7 +89,10 @@ function readBusinessDays(value: unknown) {
   return days;
 }
 
-async function validateRestaurant(db: D1Database, body: Record<string, unknown>): Promise<RestaurantInput> {
+type ValidatedRestaurant = Omit<RestaurantInput, "openingHours" | "businessDays" | "tags"> &
+  Partial<Pick<RestaurantInput, "openingHours" | "businessDays" | "tags">>;
+
+async function validateRestaurant(db: D1Database, body: Record<string, unknown>): Promise<ValidatedRestaurant> {
   const errors: Record<string, string> = {};
   function optionalText(key: string, limit: number) {
     const value = body[key];
@@ -116,6 +119,7 @@ async function validateRestaurant(db: D1Database, body: Record<string, unknown>)
   const description = optionalText("description", 3000);
   const phone = optionalText("phone", 40);
   const website = optionalText("website", 500);
+  const openingHours = Object.hasOwn(body, "openingHours") ? optionalText("openingHours", 240) : undefined;
   const checkedAt = optionalText("checkedAt", 10);
   const latitude = optionalNumber("latitude", -90, 90);
   const longitude = optionalNumber("longitude", -180, 180);
@@ -148,10 +152,19 @@ async function validateRestaurant(db: D1Database, body: Record<string, unknown>)
   const categoryIds = Array.isArray(suppliedCategories) && suppliedCategories.length <= 30 &&
     suppliedCategories.every((item): item is string => typeof item === "string" && item.length <= 80) ?
     [...new Set<string>(suppliedCategories)] : null;
-  const businessDays = readBusinessDays(body.businessDays);
+  const businessDays = Object.hasOwn(body, "businessDays") ? readBusinessDays(body.businessDays) : undefined;
+  let tags: string[] | undefined;
+  if (Object.hasOwn(body, "tags")) {
+    if (Array.isArray(body.tags) && body.tags.length <= 12 &&
+        body.tags.every((tag): tag is string => typeof tag === "string" && tag.trim().length > 0 && tag.trim().length <= 32 && !/[,、，\r\n]/.test(tag))) {
+      tags = [...new Set(body.tags.map((tag) => tag.trim()))];
+    } else {
+      errors.tags = "小分類タグは1つ32文字以内、12個まで入力できます。";
+    }
+  }
   if (!categoryIds) errors.categoryIds = "ジャンルの選択を確認してください。";
-  if (!businessDays) errors.businessDays = "営業時間の順序、重複、翌日閉店の指定を確認してください。";
-  if (Object.keys(errors).length || !categoryIds || !businessDays) throw invalid("入力内容を確認してください。", errors);
+  if (businessDays === null) errors.businessDays = "営業時間の順序、重複、翌日閉店の指定を確認してください。";
+  if (Object.keys(errors).length || !categoryIds || businessDays === null) throw invalid("入力内容を確認してください。", errors);
 
   if (areaId && !await db.prepare("SELECT 1 FROM areas WHERE id = ?").bind(areaId).first()) errors.areaId = "エリアが見つかりません。";
   if (categoryIds.length) {
@@ -159,7 +172,8 @@ async function validateRestaurant(db: D1Database, body: Record<string, unknown>)
     if (valid.length !== categoryIds.length) errors.categoryIds = "ジャンルが見つかりません。";
   }
   if (Object.keys(errors).length) throw invalid("入力内容を確認してください。", errors);
-  return { name, areaId, address, description, phone, website, checkedAt, latitude, longitude, budgetMin, budgetMax, status, categoryIds, businessDays };
+  return { name, areaId, address, description, phone, website, openingHours, checkedAt, latitude, longitude,
+    budgetMin, budgetMax, status, categoryIds, businessDays, tags };
 }
 
 export async function listAdminRestaurants(db: D1Database, params: URLSearchParams) {
@@ -180,25 +194,38 @@ export async function saveRestaurant(db: D1Database, body: Record<string, unknow
   if (id && !validInteger(version, 1, Number.MAX_SAFE_INTEGER)) throw invalid("更新する店舗のバージョンが必要です。");
   const write = id ? db.prepare(`UPDATE restaurants SET area_id = ?, name = ?, address = ?, latitude = ?, longitude = ?,
     lunch_budget_min = ?, lunch_budget_max = ?, description = ?, phone = ?, website_url = ?, status = ?, checked_at = ?,
-    mutation_token = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    WHERE id = ? AND version = ?`).bind(...values, id, version) :
+    mutation_token = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    opening_hours = CASE WHEN ? THEN ? ELSE opening_hours END
+    WHERE id = ? AND version = ?`).bind(...values, item.openingHours === undefined ? 0 : 1, item.openingHours ?? null, id, version) :
     db.prepare(`INSERT INTO restaurants (area_id, name, address, latitude, longitude, lunch_budget_min, lunch_budget_max,
-      description, phone, website_url, status, checked_at, mutation_token, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(...values, restaurantId);
+      description, phone, website_url, status, checked_at, mutation_token, opening_hours, id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values, item.openingHours ?? null, restaurantId);
   // Related writes only run if the versioned write in this transaction succeeded.
   const guard = "EXISTS (SELECT 1 FROM restaurants WHERE id = ? AND mutation_token = ?)";
   const change = (sql: string, ...parameters: unknown[]) => db.prepare(sql).bind(...parameters, restaurantId, mutation);
-  const ranges = item.businessDays.flatMap(({ weekday, ranges }) => ranges.map((range) => ({ weekday, ...range })));
-  const [result] = await db.batch([
+  const updates = [
     write,
     change(`DELETE FROM restaurant_categories WHERE restaurant_id = ? AND ${guard}`, restaurantId),
-    change(`DELETE FROM business_days WHERE restaurant_id = ? AND ${guard}`, restaurantId),
     change(`INSERT INTO restaurant_categories SELECT ?, value FROM json_each(?) WHERE ${guard}`, restaurantId, JSON.stringify(item.categoryIds)),
-    change(`INSERT INTO business_days SELECT ?, value FROM json_each(?) WHERE ${guard}`, restaurantId, JSON.stringify(item.businessDays.map(({ weekday }) => weekday))),
-    change(`INSERT INTO business_hours
-      SELECT ?, value ->> 'weekday', value ->> 'opens', value ->> 'closes', value ->> 'nextDay'
-      FROM json_each(?) WHERE ${guard}`, restaurantId, JSON.stringify(ranges)),
-  ]);
+  ];
+  if (item.businessDays) {
+    const ranges = item.businessDays.flatMap(({ weekday, ranges }) => ranges.map((range) => ({ weekday, ...range })));
+    updates.push(
+      change(`DELETE FROM business_days WHERE restaurant_id = ? AND ${guard}`, restaurantId),
+      change(`INSERT INTO business_days SELECT ?, value FROM json_each(?) WHERE ${guard}`, restaurantId, JSON.stringify(item.businessDays.map(({ weekday }) => weekday))),
+      change(`INSERT INTO business_hours
+        SELECT ?, value ->> 'weekday', value ->> 'opens', value ->> 'closes', value ->> 'nextDay'
+        FROM json_each(?) WHERE ${guard}`, restaurantId, JSON.stringify(ranges)),
+    );
+  }
+  if (item.tags) {
+    updates.push(
+      change(`DELETE FROM restaurant_tags WHERE restaurant_id = ? AND ${guard}`, restaurantId),
+      change(`INSERT INTO restaurant_tags (restaurant_id, name, display_order)
+        SELECT ?, value, key FROM json_each(?) WHERE ${guard}`, restaurantId, JSON.stringify(item.tags)),
+    );
+  }
+  const [result] = await db.batch(updates);
   if (result.meta.changes !== 1) throw new HttpError(409, "conflict", "他の編集で更新されました。内容を控えてから再読み込みしてください。");
   return getAdminRestaurant(db, restaurantId);
 }

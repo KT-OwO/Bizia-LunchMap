@@ -3,22 +3,13 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { ApiError, api, jsonOptions } from "../restaurants/api";
-import type { AdminRestaurant, BusinessDay, Catalog } from "../restaurants/types";
+import type { AdminRestaurant, Catalog } from "../restaurants/types";
 import { statusLabels } from "./admin-labels";
-
-const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
-const defaultRange = { opens: 660, closes: 900, nextDay: false };
-const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
-const minutes = (value: string) => {
-  const [hour, minute] = value.split(":").map(Number);
-  return hour * 60 + minute;
-};
 
 type Fields = "name" | "address" | "latitude" | "longitude" | "budgetMin" | "budgetMax" | "checkedAt" | "phone" | "website";
 
 export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaurant; catalog: Catalog; token: string }) {
   const [saved, setSaved] = useState(item);
-  const [days, setDays] = useState(item?.businessDays ?? []);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<Error>();
@@ -47,7 +38,9 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
           latitude: numberField("latitude"), longitude: numberField("longitude"),
           budgetMin: numberField("budgetMin"), budgetMax: numberField("budgetMax"),
           checkedAt: field("checkedAt"), phone: field("phone"), website: field("website"),
-          status, categoryIds: form.getAll("categoryIds"), businessDays: days, version: saved?.version,
+          openingHours: field("openingHours"),
+          tags: field("tags")?.split(/[,、，\r\n]/).map((tag) => tag.trim()).filter(Boolean) ?? [],
+          status, categoryIds: form.getAll("categoryIds"), version: saved?.version,
         }, token));
       if (!saved) window.history.replaceState(null, "", `/admin/restaurants/${updated.id}/edit`);
       setSaved(updated);
@@ -57,13 +50,6 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
     } finally {
       setBusy(false);
     }
-  }
-
-  function updateDay(weekday: number, ranges?: BusinessDay["ranges"]) {
-    setDays((previous) => {
-      const otherDays = previous.filter((day) => day.weekday !== weekday);
-      return ranges ? [...otherDays, { weekday, ranges }] : otherDays;
-    });
   }
 
   function input(name: Fields, label: string, attrs?: { type?: string; maxLength?: number; step?: string; min?: number; max?: number }) {
@@ -109,53 +95,19 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
           </div>
           {errors.categoryIds && <p className="field__error">{errors.categoryIds}</p>}
         </fieldset>
-        <fieldset className="admin-fieldset">
-          <legend>営業時間（日本時間）</legend>
-          {weekdays.map((name, weekday) => <HoursEditor key={weekday} name={name} ranges={days.find((day) => day.weekday === weekday)?.ranges}
-            onChange={(ranges) => updateDay(weekday, ranges)} />)}
-          {errors.businessDays && <p className="field__error">{errors.businessDays}</p>}
-        </fieldset>
+        <TextInput id="admin-tags" name="tags" label="小分類タグ" defaultValue={item?.tags.join("、") ?? ""} maxLength={400}
+          helperText="例：ラーメン、豚骨。複数ある場合は読点で区切ります。" error={errors.tags} />
+        <div className="field">
+          <label className="field__label" htmlFor="admin-opening-hours">営業時間</label>
+          <textarea id="admin-opening-hours" name="openingHours" rows={2} maxLength={240}
+            placeholder="11:00〜15:00 / 17:00〜21:00" defaultValue={item?.openingHours ?? ""}
+            aria-invalid={errors.openingHours ? true : undefined} aria-describedby={errors.openingHours ? "admin-opening-hours-error" : undefined} />
+          {errors.openingHours && <span className="field__error" id="admin-opening-hours-error">{errors.openingHours}</span>}
+        </div>
         {error && <p role="alert">{error.message}</p>}
         {notice && <p role="status">{notice}</p>}
         <Button type="submit" disabled={busy}>{busy ? "保存中…" : "保存する"}</Button>
       </form>
     </section>
-  );
-}
-
-function HoursEditor({ name, ranges, onChange }: {
-  name: string;
-  ranges?: BusinessDay["ranges"];
-  onChange: (ranges?: BusinessDay["ranges"]) => void;
-}) {
-  const status = !ranges ? "unknown" : ranges.length ? "open" : "closed";
-  return (
-    <fieldset className="hours-row">
-      <legend>{name}曜日</legend>
-      <select className="mds--select-input" aria-label={`${name}曜日の営業状況`} value={status} onChange={(event) => {
-        switch (event.target.value) {
-          case "open": onChange([defaultRange]); break;
-          case "closed": onChange([]); break;
-          default: onChange(undefined); break;
-        }
-      }}>
-        <option value="unknown">未確認</option><option value="closed">定休日</option><option value="open">営業</option>
-      </select>
-      {ranges?.map((range, index) => {
-        function change(key: "opens" | "closes" | "nextDay", value: number | boolean) {
-          onChange(ranges?.map((current, offset) => offset === index ? { ...current, [key]: value } : current));
-        }
-        return (
-          <div className="hours-range" key={index}>
-            <label>開店 <input type="time" required value={clock(range.opens)} onChange={(event) => change("opens", minutes(event.target.value))} /></label>
-            <label>閉店 <input type="time" required value={clock(range.closes)} onChange={(event) => change("closes", minutes(event.target.value))} /></label>
-            <label><input type="checkbox" checked={range.nextDay} onChange={(event) => change("nextDay", event.target.checked)} /> 翌日</label>
-            {ranges.length > 1 && <Button type="button" size="s" variant="ghost" onClick={() => onChange(ranges.filter((_, offset) => offset !== index))}>時間帯を削除</Button>}
-          </div>
-        );
-      })}
-      {ranges && ranges.length > 0 && ranges.length < 6 &&
-        <Button type="button" variant="ghost" size="s" onClick={() => onChange([...ranges, { opens: 1020, closes: 1260, nextDay: false }])}>時間帯を追加</Button>}
-    </fieldset>
   );
 }

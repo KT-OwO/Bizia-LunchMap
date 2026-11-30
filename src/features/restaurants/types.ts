@@ -21,6 +21,8 @@ export type RestaurantPage = { items: RestaurantSummary[]; total: number; page: 
 export type PublishedPhoto = { id: string; url: string };
 export type PhotoGallery = { photos: PublishedPhoto[]; photoTotal: number; photoPage: number; photoPageSize: number };
 export type RestaurantDetailData = Restaurant & {
+  openingHours: string | null;
+  tags: string[];
   rating: { average: number | null; count: number };
 } & PhotoGallery;
 
@@ -47,6 +49,8 @@ export type RestaurantInput = {
   status: "draft" | "published" | "archived";
   categoryIds: string[];
   businessDays: BusinessDay[];
+  openingHours: string | null;
+  tags: string[];
 };
 export type AdminRestaurant = RestaurantInput & { id: string; version: number };
 export type Catalog = {

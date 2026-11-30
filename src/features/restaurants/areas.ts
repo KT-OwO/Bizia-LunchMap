@@ -6,4 +6,4 @@ export const areaCenters: Record<RestaurantArea, Restaurant["location"]> = {
   旦過: [33.8804, 130.8812],
 };
 export const areaOptions = Object.keys(areaCenters) as RestaurantArea[];
-export const categories = ["和食", "洋食", "麺", "カフェ", "多国籍"];
+export const categories = ["和食", "洋食", "麺類", "カフェ", "多国籍"];
