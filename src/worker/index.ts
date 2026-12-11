@@ -1,4 +1,4 @@
-import { listAdminRestaurants, requireAdmin, saveRestaurant } from "./admin";
+import { listAdminRestaurants, lookupAddress, requireAdmin, saveRestaurant } from "./admin";
 import { checkWriteOrigin, HttpError, json, missing, readJson, type Env } from "./http";
 import { cleanupPhotos, getPhoto, moderatePhoto, moderateRating, postPhoto, postRating, reviewPhotos, reviewRatings } from "./posts";
 import { getAdminRestaurant, getCatalog, getPublishedPhotos, getPublishedRestaurant, parseNearby, searchPublished } from "./restaurants";
@@ -29,6 +29,9 @@ async function route(request: Request, url: URL, env: Env) {
     await requireAdmin(request, url, env);
     const [, , , collection, itemId] = url.pathname.split("/");
     if (method === "GET" && collection === "session" && !itemId) return json({ authorized: true });
+    if (method === "POST" && collection === "address-lookup" && !itemId) {
+      return json(await lookupAddress((await readJson(request)).address));
+    }
     if (collection === "restaurants") {
       if (method === "GET") return json(itemId ? await getAdminRestaurant(db, itemId) : await listAdminRestaurants(db, url.searchParams));
       if (method === "POST" && !itemId) return json(await saveRestaurant(db, await readJson(request)), 201);

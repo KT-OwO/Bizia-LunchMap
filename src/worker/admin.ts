@@ -60,6 +60,37 @@ function insideDistrict(latitude: number, longitude: number) {
     insideRing(longitude, latitude, ring) && !holes.some((hole) => insideRing(longitude, latitude, hole))));
 }
 
+export async function lookupAddress(value: unknown) {
+  const address = typeof value === "string" ? value.trim() : "";
+  if (!address || address.length > 240) throw invalid("住所を240文字以内で入力してください。");
+
+  const url = new URL("https://msearch.gsi.go.jp/address-search/AddressSearch");
+  url.searchParams.set("q", address.includes("小倉北区") ? address : `福岡県北九州市小倉北区${address}`);
+  let data: unknown;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "manual" });
+    if (!response.ok) throw new Error();
+    data = await response.json();
+    if (!Array.isArray(data)) throw new Error();
+  } catch {
+    throw new HttpError(502, "address_lookup_failed", "住所検索に失敗しました。再試行するか、緯度・経度を手入力してください。");
+  }
+
+  const candidates: { label: string; latitude: number; longitude: number }[] = [];
+  for (const feature of data) {
+    if (!isRecord(feature) || !isRecord(feature.geometry) || !isRecord(feature.properties)) continue;
+    const { coordinates, type } = feature.geometry;
+    const label = feature.properties.title;
+    if (type !== "Point" || !Array.isArray(coordinates) || typeof label !== "string" || !label.includes("小倉北区")) continue;
+    const [longitude, latitude] = coordinates;
+    if (typeof latitude !== "number" || typeof longitude !== "number" || !insideDistrict(latitude, longitude)) continue;
+    if (candidates.some((candidate) => candidate.latitude === latitude && candidate.longitude === longitude)) continue;
+    candidates.push({ label, latitude, longitude });
+    if (candidates.length === 8) break;
+  }
+  return candidates;
+}
+
 function validInteger(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }

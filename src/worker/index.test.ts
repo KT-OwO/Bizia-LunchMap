@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "./index";
 import type { Env } from "./http";
 
@@ -61,7 +61,10 @@ function fixture() {
   return { call, objects, env };
 }
 
-afterEach(() => { for (const database of databases.splice(0)) database.close(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const database of databases.splice(0)) database.close();
+});
 
 const store = {
   name: "テスト食堂", areaId: "kokura", address: "小倉北区の検証用住所",
@@ -71,6 +74,35 @@ const store = {
 };
 
 describe("LunchMap Worker", () => {
+  it("looks up address coordinates only for admins and returns matches within Kokurakita", async () => {
+    const { call } = fixture();
+    const endpoint = "/api/admin/address-lookup";
+    const feature = (title: string, coordinates: number[]) => ({
+      geometry: { type: "Point", coordinates }, properties: { title },
+    });
+    const label = "福岡県北九州市小倉北区城内１番";
+    const fetchAddress = vi.fn().mockResolvedValueOnce(Response.json([
+      feature(label, [130.875549, 33.88448]),
+      feature(label, [130.875549, 33.88448]),
+      feature("福岡県北九州市小倉南区", [130.884, 33.846]),
+      feature(label, [139.6917, 35.6895]),
+    ])).mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.redirect("https://example.test"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetchAddress);
+
+    expect((await call(endpoint, "POST", { address: "城内1-1" })).status).toBe(401);
+    expect((await call(endpoint, "POST", { address: " " }, true)).status).toBe(400);
+    expect(fetchAddress).not.toHaveBeenCalled();
+    const response = await call(endpoint, "POST", { address: "城内1-1" }, true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([{ label, latitude: 33.88448, longitude: 130.875549 }]);
+    expect(fetchAddress.mock.calls[0][0].searchParams.get("q")).toBe("福岡県北九州市小倉北区城内1-1");
+    expect(fetchAddress.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+    expect(await (await call(endpoint, "POST", { address: "城内1-1" }, true)).json()).toEqual([]);
+    expect((await call(endpoint, "POST", { address: "城内1-1" }, true)).status).toBe(502);
+    expect((await call(endpoint, "POST", { address: "城内1-1" }, true)).status).toBe(502);
+  });
+
   it("requires administrator privileges and only exposes published stores", async () => {
     const { call, env } = fixture();
     const endpoint = "/api/admin/restaurants";

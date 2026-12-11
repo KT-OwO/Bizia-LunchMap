@@ -6,18 +6,50 @@ import { ApiError, api, jsonOptions } from "../restaurants/api";
 import type { AdminRestaurant, Catalog } from "../restaurants/types";
 import { statusLabels } from "./admin-labels";
 
-type Fields = "name" | "address" | "latitude" | "longitude" | "budgetMin" | "budgetMax" | "checkedAt" | "phone" | "website";
+type Fields = "name" | "budgetMin" | "budgetMax" | "checkedAt" | "phone" | "website";
+type AddressMatch = { label: string; latitude: number; longitude: number };
 
 export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaurant; catalog: Catalog; token: string }) {
   const [saved, setSaved] = useState(item);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<Error>();
+  const [address, setAddress] = useState(item?.address ?? "");
+  const [latitude, setLatitude] = useState(String(item?.latitude ?? ""));
+  const [longitude, setLongitude] = useState(String(item?.longitude ?? ""));
+  const [lookingUp, setLookingUp] = useState(false);
+  const [candidates, setCandidates] = useState<AddressMatch[]>([]);
+  const [match, setMatch] = useState<AddressMatch>();
+  const [lookupError, setLookupError] = useState("");
   const errors = error instanceof ApiError ? error.fieldErrors ?? {} : {};
+
+  function applyMatch(candidate: AddressMatch) {
+    setLatitude(String(candidate.latitude));
+    setLongitude(String(candidate.longitude));
+    setMatch(candidate);
+    setCandidates([]);
+  }
+
+  async function findCoordinates() {
+    if (!address.trim() || lookingUp || busy) return;
+    setLookingUp(true);
+    setLookupError("");
+    setCandidates([]);
+    try {
+      const matches = await api<AddressMatch[]>("/api/admin/address-lookup", jsonOptions("POST", { address }, token));
+      if (matches.length === 1) applyMatch(matches[0]);
+      else if (matches.length > 1) setCandidates(matches);
+      else setLookupError("小倉北区内の住所が見つかりませんでした。建物名や階数を除いて再検索するか、座標を手入力してください。");
+    } catch (caught) {
+      setLookupError(caught instanceof ApiError ? caught.message : "住所検索に失敗しました。再試行するか、座標を手入力してください。");
+    } finally {
+      setLookingUp(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || lookingUp) return;
     const form = new FormData(event.currentTarget);
     function field(key: string) {
       return String(form.get(key) ?? "").trim() || null;
@@ -44,6 +76,7 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
         }, token));
       if (!saved) window.history.replaceState(null, "", `/admin/restaurants/${updated.id}/edit`);
       setSaved(updated);
+      setMatch(undefined);
       setNotice("店舗情報を保存しました。");
     } catch (caught) {
       setError(caught instanceof Error ? caught : new Error("保存に失敗しました。"));
@@ -71,10 +104,38 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
           </Select>
         </div>
         {errors.areaId && <p className="field__error">{errors.areaId}</p>}
-        {input("address", "住所", { maxLength: 240 })}
+        <TextInput id="admin-address" name="address" label="住所" maxLength={240} value={address} readOnly={lookingUp}
+          error={errors.address} onChange={(event) => {
+            setAddress(event.target.value);
+            setLookupError("");
+            setCandidates([]);
+            if (match) {
+              setMatch(undefined);
+              setLatitude("");
+              setLongitude("");
+            }
+          }} />
+        {!saved && <>
+          <Button type="button" variant="secondary" disabled={!address.trim() || lookingUp || busy} onClick={findCoordinates}>
+            {lookingUp ? "住所を検索中…" : "住所から座標を取得"}
+          </Button>
+          {candidates.length > 0 && <fieldset className="admin-fieldset">
+            <legend>該当する住所を選択（地理院地図）</legend>
+            <div className="admin-checks">
+              {candidates.map((candidate) => <Button key={`${candidate.latitude},${candidate.longitude}`} type="button" variant="secondary"
+                disabled={busy} onClick={() => applyMatch(candidate)}>{candidate.label}</Button>)}
+            </div>
+          </fieldset>}
+          {lookupError && <p role="alert">{lookupError}</p>}
+          {match && !lookingUp && !lookupError && candidates.length === 0 && <p role="status">
+            緯度・経度を入力しました。地理院地図の検索結果は「{match.label}」です。店舗の位置と合っているか確認してください。
+          </p>}
+        </>}
         <div className="admin-fields">
-          {input("latitude", "緯度", { type: "number", step: "any", min: -90, max: 90 })}
-          {input("longitude", "経度", { type: "number", step: "any", min: -180, max: 180 })}
+          <TextInput id="admin-latitude" name="latitude" label="緯度" type="number" step="any" min={-90} max={90} value={latitude}
+            readOnly={lookingUp} error={errors.latitude} onChange={(event) => { setLatitude(event.target.value); setMatch(undefined); }} />
+          <TextInput id="admin-longitude" name="longitude" label="経度" type="number" step="any" min={-180} max={180} value={longitude}
+            readOnly={lookingUp} error={errors.longitude} onChange={(event) => { setLongitude(event.target.value); setMatch(undefined); }} />
           {input("budgetMin", "ランチ予算の下限（円）", { type: "number", step: "1", min: 0 })}
           {input("budgetMax", "ランチ予算の上限（円）", { type: "number", step: "1", min: 0 })}
           {input("checkedAt", "情報確認日", { type: "date" })}
@@ -106,7 +167,7 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
         </div>
         {error && <p role="alert">{error.message}</p>}
         {notice && <p role="status">{notice}</p>}
-        <Button type="submit" disabled={busy}>{busy ? "保存中…" : "保存する"}</Button>
+        <Button type="submit" disabled={busy || lookingUp}>{busy ? "保存中…" : "保存する"}</Button>
       </form>
     </section>
   );
