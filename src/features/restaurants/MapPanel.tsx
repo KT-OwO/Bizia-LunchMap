@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import biziaIconUrl from "../../../icons/bizia-icon.png";
 import { districtStyle } from "./kokurakita-map";
 import { areaCenters, areaOptions } from "./areas";
-import type { Bounds, Nearby, RestaurantSummary } from "./types";
+import type { Nearby, RestaurantSummary } from "./types";
 
 // BIZIA KOKURA（魚町3丁目5-5）と、泉台4丁目の図形中心点。
 const biziaLocation: LngLatLike = [130.880622, 33.882213];
@@ -43,14 +43,13 @@ function detailOffset(map: HTMLElement, drawer: HTMLDialogElement | null): [numb
   return [-Math.max(0, mapRect.right - detailRect.left) / 2, 0];
 }
 
-export function MapPanel({ items, area, selected, nearby, dialogRef, onOpen, onSearchBounds }: {
+export function MapPanel({ items, area, selected, nearby, dialogRef, onOpen }: {
   items: RestaurantSummary[];
   area: string;
   selected: RestaurantSummary | undefined;
   nearby: Nearby | undefined;
   dialogRef: RefObject<HTMLDialogElement | null>;
   onOpen: (item: RestaurantSummary, trigger: HTMLElement) => void;
-  onSearchBounds: (bounds: Bounds) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
@@ -180,17 +179,10 @@ export function MapPanel({ items, area, selected, nearby, dialogRef, onOpen, onS
     if (nearby) mapRef.current?.jumpTo({ center: [nearby.longitude, nearby.latitude], zoom: 15 });
   }, [nearby]);
 
-  function searchVisibleBounds() {
-    const bounds = mapRef.current?.getBounds();
-    if (bounds) onSearchBounds([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
-  }
-
   return (
     <section className="map-panel" aria-label="北九州市小倉北区の地図">
       <div className="map-panel__canvas" ref={container} />
       <div className="map-panel__legend"><span aria-hidden="true" /> 掲載店舗</div>
-      <button className="map-panel__search" type="button" onClick={searchVisibleBounds}>この範囲で検索</button>
-      <button className="map-panel__reset" type="button" onClick={() => { if (mapRef.current) resetView(mapRef.current); }}>初期位置に戻る</button>
       <div className="map-panel__credits">
         <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
         <details className="map-panel__info">

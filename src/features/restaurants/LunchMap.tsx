@@ -10,7 +10,7 @@ import { areaOptions, categories } from "./areas";
 import { MapPanel } from "./MapPanel";
 import { RestaurantDetail } from "./RestaurantDetail";
 import { budgetLabel } from "./search";
-import type { Bounds, Nearby, RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
+import type { Nearby, RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
 
 const noRestaurants: RestaurantSummary[] = [];
 const SEARCH_CHANGE = "lunchmap:searchchange";
@@ -115,12 +115,6 @@ export function LunchMap() {
     }, { timeout: 8000, maximumAge: 30_000 });
   }
 
-  function searchBounds(bounds: Bounds) {
-    setNearby(undefined);
-    setLocationMessage("");
-    navigate({ bounds: bounds.map((value) => value.toFixed(7)).join(","), area: null, sort: filters.sort === "distance" ? null : filters.sort, page: null, view: "list" });
-  }
-
   function clearSearch() {
     setNearby(undefined);
     setLocationMessage("");
@@ -210,7 +204,7 @@ export function LunchMap() {
             </section>
           </div>
         </div>
-        <MapPanel items={pageItems} area={filters.area} selected={selected} nearby={nearby} dialogRef={dialogRef} onOpen={openRestaurant} onSearchBounds={searchBounds} />
+        <MapPanel items={pageItems} area={filters.area} selected={selected} nearby={nearby} dialogRef={dialogRef} onOpen={openRestaurant} />
       </main>
 
       <Dialog ref={dialogRef} className="restaurant-drawer" aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }}>

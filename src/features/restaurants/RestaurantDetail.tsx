@@ -63,7 +63,8 @@ function DetailActions({ item }: { item: RestaurantDetailData }) {
   shareUrl.searchParams.set("restaurant", item.id);
   const mapsUrl = new URL("https://www.google.com/maps/search/");
   mapsUrl.searchParams.set("api", "1");
-  mapsUrl.searchParams.set("query", item.location.join(","));
+  mapsUrl.searchParams.set("query", `${item.name} ${item.address}`);
+  if (mapsUrl.href.length > 2048) mapsUrl.searchParams.set("query", item.name);
 
   async function shareRestaurant() {
     setCopyStatus(undefined);
@@ -91,7 +92,7 @@ function DetailActions({ item }: { item: RestaurantDetailData }) {
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M13 5h6v6m0-6-8 8m-1-8H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
           </svg>
-          <span>GoogleMapを開く</span>
+          <span>Google Maps</span>
         </a>
         <Button type="button" variant="secondary" size="s" onClick={shareRestaurant}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -219,8 +220,7 @@ function FoodPhotoGallery({ item }: { item: RestaurantDetailData }) {
   const gallery = page === 1 ? item : result.data;
 
   return (
-    <section className="community-section" aria-labelledby="photos-heading">
-      <h3 id="photos-heading">食事の写真</h3>
+    <section className="food-photo-gallery" aria-label="食事の写真">
       {result.loading && <p role="status">写真を読み込んでいます…</p>}
       {result.error && <p role="alert">{result.error.message} <Button type="button" size="s" onClick={result.reload}>再試行</Button></p>}
       {gallery && (gallery.photos.length ? <ul className="food-photo-grid">

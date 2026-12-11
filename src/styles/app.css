@@ -43,12 +43,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
 .map-panel { position: relative; isolation: isolate; min-height: 0; background: #eeeae2; }
 .map-panel > .map-panel__canvas { position: absolute; inset: 0; z-index: 0; background: #eeeae2; }
-.map-panel__legend, .map-panel__reset, .map-panel__notice, .map-panel__search { position: absolute; z-index: 1; margin: 0; padding: 8px 12px; border: 1px solid var(--kt-border); border-radius: 8px; color: var(--kt-ink); background: var(--kt-surface); box-shadow: 0 2px 8px #1a161415; font-size: 12px; }
+.map-panel__legend, .map-panel__notice { position: absolute; z-index: 1; margin: 0; padding: 8px 12px; border: 1px solid var(--kt-border); border-radius: 8px; color: var(--kt-ink); background: var(--kt-surface); box-shadow: 0 2px 8px #1a161415; font-size: 12px; }
 .map-panel__legend { bottom: 30px; left: 16px; display: flex; align-items: center; gap: 7px; }
 .map-panel__legend span { width: 10px; height: 10px; border-radius: 50%; background: var(--kt-accent); }
-.map-panel__reset { top: 16px; right: 16px; cursor: pointer; }
-.map-panel__search { top: 16px; left: 16px; cursor: pointer; }
-.map-panel__reset:hover, .map-panel__search:hover { background: var(--kt-surface-active); }
 .map-panel__notice { top: 64px; right: 16px; left: 16px; max-width: max-content; }
 .map-panel .maplibregl-ctrl-bottom-right { bottom: 22px; }
 .map-panel__credits { position: absolute; z-index: 1; right: 10px; bottom: 4px; display: flex; align-items: center; gap: 6px; padding: 0 5px 0 8px; border-radius: 12px; background: var(--kt-surface); color: var(--kt-ink); font-size: 11px; }
@@ -121,13 +118,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .rating-dialog-footer p:last-child { margin-bottom: 0; }
 .community-section { margin-top: 21px; padding-top: 16px; border-top: 1px solid var(--kt-border); }
 .community-section h3 { margin: 0; font-size: 17px; }
-.community-section p { margin: 8px 0; font-size: 13px; }
+.community-section p, .food-photo-gallery p { margin: 8px 0; font-size: 13px; }
 .restaurant-rating { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .restaurant-rating-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .rating-average-stars { display: inline-flex; gap: 2px; color: var(--kt-ink-muted); font-size: 20px; line-height: 1; }
 .rating-average-star { position: relative; }
 .rating-average-star > span { position: absolute; inset: 0; color: var(--kt-accent-strong); }
-.food-photo-grid, .admin-photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 10px 0; padding: 0; list-style: none; }
+.food-photo-gallery { margin-top: 16px; }
+.food-photo-grid, .admin-photo-grid { display: grid; gap: 9px; margin: 10px 0; padding: 0; list-style: none; }
+.food-photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.admin-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .food-photo-grid a { display: block; overflow: hidden; border-radius: 7px; }
 .food-photo-grid img, .admin-photo-grid img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
 
@@ -151,7 +151,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
 @media (min-width: 721px) {
   [data-detail-open] .maplibregl-ctrl-bottom-right { right: calc(var(--restaurant-drawer-width) + 14px); }
-  [data-detail-open] .map-panel__reset { right: calc(var(--restaurant-drawer-width) + 28px); }
   [data-detail-open] .map-panel__credits { right: calc(var(--restaurant-drawer-width) + 24px); }
 }
 
