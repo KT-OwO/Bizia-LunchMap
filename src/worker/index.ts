@@ -1,7 +1,7 @@
 import { listAdminRestaurants, lookupAddress, requireAdmin, saveRestaurant } from "./admin";
 import { checkWriteOrigin, HttpError, json, missing, readJson, type Env } from "./http";
 import { cleanupPhotos, getPhoto, moderatePhoto, moderateRating, postPhoto, postRating, reviewPhotos, reviewRatings } from "./posts";
-import { getAdminRestaurant, getCatalog, getPublishedPhotos, getPublishedRestaurant, parseNearby, searchPublished } from "./restaurants";
+import { getAdminRestaurant, getCatalog, getPublishedPhotos, getPublishedRestaurant, searchPublished } from "./restaurants";
 
 async function route(request: Request, url: URL, env: Env) {
   const [, apiPrefix, resource, id, action, extra] = url.pathname.split("/");
@@ -15,9 +15,6 @@ async function route(request: Request, url: URL, env: Env) {
 
   if (resource === "restaurants") {
     if (method === "GET" && !id) return json(await searchPublished(db, url.searchParams));
-    if (method === "POST" && id === "nearby" && !action) {
-      return json(await searchPublished(db, url.searchParams, parseNearby(await readJson(request))));
-    }
     if (method === "GET" && id && !action) return json(await getPublishedRestaurant(db, id));
     if (method === "GET" && id && action === "photos") return json(await getPublishedPhotos(db, id, Number(url.searchParams.get("page"))));
     if (method === "POST" && id && action === "ratings") return postRating(env, id, (await readJson(request)).score);
@@ -56,7 +53,7 @@ export default {
       return await route(request, url, env);
     } catch (error) {
       if (error instanceof HttpError) return json({ code: error.code, message: error.message, fieldErrors: error.fieldErrors }, error.status);
-      // Deliberately avoid logging request bodies, authorization, and current-location coordinates.
+      // Deliberately avoid logging request bodies and authorization.
       console.error("LunchMap API operation failed", error instanceof Error ? error.name : "UnknownError");
       return json({ code: "internal_error", message: "情報の処理に失敗しました。時間をおいて再試行してください。" }, 500);
     }

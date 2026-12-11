@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { AdminRestaurant, BusinessDay, Catalog, Nearby, PhotoGallery, RestaurantDetailData, RestaurantPage, RestaurantSummary } from "../features/restaurants/types";
+import type { AdminRestaurant, BusinessDay, Catalog, PhotoGallery, RestaurantDetailData, RestaurantPage, RestaurantSummary } from "../features/restaurants/types";
 import { invalid, missing, rows } from "./http";
 
 export const weekdayNames = ["日", "月", "火", "水", "木", "金", "土"];
@@ -24,17 +24,7 @@ export async function getCatalog(db: D1Database): Promise<Catalog> {
   return { areas: areas.results as Catalog["areas"], categories: categories.results as Catalog["categories"] };
 }
 
-export function parseNearby(value: Record<string, unknown>): Nearby {
-  const { latitude, longitude, radius } = value;
-  if (typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
-      typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
-      typeof radius !== "number" || !Number.isInteger(radius) || radius < 100 || radius > 5000) {
-    throw invalid("現在地または検索半径の指定が正しくありません。");
-  }
-  return { latitude, longitude, radius };
-}
-
-export async function searchPublished(db: D1Database, params: URLSearchParams, nearby?: Nearby): Promise<RestaurantPage> {
+export async function searchPublished(db: D1Database, params: URLSearchParams): Promise<RestaurantPage> {
   const pageSizeValue = Number(params.get("pageSize") ?? 20);
   const pageSize = Number.isInteger(pageSizeValue) && pageSizeValue >= 1 ? Math.min(100, pageSizeValue) : 20;
   const requestedPage = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
@@ -77,28 +67,12 @@ export async function searchPublished(db: D1Database, params: URLSearchParams, n
     values.push(west, east, south, north);
   }
 
-  const sort = params.get("sort");
-  let order = sort === "budget" ? "r.lunch_budget_max IS NULL, r.lunch_budget_max, r.name, r.id" : "r.name, r.id";
-  const orderValues: unknown[] = [];
-  if (nearby) {
-    // Local tangent-plane distance is sufficient over the supported city-scale radius.
-    const metersPerLatitude = 111_195;
-    const metersPerLongitude = metersPerLatitude * Math.cos(nearby.latitude * Math.PI / 180);
-    const distance = "((r.latitude - ?) * ? * (r.latitude - ?) * ? + (r.longitude - ?) * ? * (r.longitude - ?) * ?)";
-    const coordinates = [nearby.latitude, metersPerLatitude, nearby.latitude, metersPerLatitude,
-      nearby.longitude, metersPerLongitude, nearby.longitude, metersPerLongitude];
-    conditions.push(`${distance} <= ?`);
-    values.push(...coordinates, nearby.radius ** 2);
-    if (sort === "distance") {
-      order = `${distance}, r.name, r.id`;
-      orderValues.push(...coordinates);
-    }
-  }
+  const order = params.get("sort") === "budget" ? "r.lunch_budget_max IS NULL, r.lunch_budget_max, r.name, r.id" : "r.name, r.id";
   const where = `WHERE ${conditions.join(" AND ")}`;
   const total = (await db.prepare(`SELECT COUNT(*) AS total ${fromRestaurant} ${where}`).bind(...values).first<{ total: number }>())?.total ?? 0;
   const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
   const items = await rows<SummaryRow>(db, `SELECT ${summaryFields} ${fromRestaurant} ${where}
-    ORDER BY ${order} LIMIT ? OFFSET ?`, ...values, ...orderValues, pageSize, (page - 1) * pageSize);
+    ORDER BY ${order} LIMIT ? OFFSET ?`, ...values, pageSize, (page - 1) * pageSize);
   return { items: items.map(toSummary), total, page, pageSize };
 }
 

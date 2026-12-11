@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
@@ -10,7 +10,7 @@ import { areaOptions, categories } from "./areas";
 import { MapPanel } from "./MapPanel";
 import { RestaurantDetail } from "./RestaurantDetail";
 import { budgetLabel } from "./search";
-import type { Nearby, RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
+import type { RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
 
 const noRestaurants: RestaurantSummary[] = [];
 const SEARCH_CHANGE = "lunchmap:searchchange";
@@ -41,7 +41,7 @@ function paramsToFilters(params: URLSearchParams): SearchFilters {
     q: params.get("q") ?? "",
     category: params.get("category") === "麺" ? "麺類" : params.get("category") ?? "",
     maxBudget: params.get("maxBudget") ?? "",
-    sort: params.get("sort") ?? "name",
+    sort: params.get("sort") === "budget" ? "budget" : "name",
   };
 }
 
@@ -57,13 +57,10 @@ export function LunchMap() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const modalEntry = useRef<string | null>(null);
-  const [nearby, setNearby] = useState<Nearby>();
-  const [locationMessage, setLocationMessage] = useState("");
-  const [locating, setLocating] = useState(false);
-
   const requestParams = new URLSearchParams(browsingSearch);
   requestParams.delete("view");
-  const results = useApi<RestaurantPage>(`/api/restaurants${nearby ? "/nearby" : ""}?${requestParams}`, nearby && JSON.stringify(nearby));
+  if (filters.sort === "name") requestParams.delete("sort");
+  const results = useApi<RestaurantPage>(`/api/restaurants?${requestParams}`, { delay: filters.q ? 250 : 0 });
   const pageItems = results.data?.items ?? noRestaurants;
   const page = results.data?.page ?? 1;
   const pageCount = results.data ? Math.ceil(results.data.total / results.data.pageSize) : 0;
@@ -97,27 +94,12 @@ export function LunchMap() {
     navigate({ restaurant: item.id }, selectedId ? "replace" : "push", modalEntry.current);
   }
 
-  function searchNearby() {
-    if (!navigator.geolocation) {
-      setLocationMessage("このブラウザーでは現在地を取得できません。");
-      return;
-    }
-    setLocating(true);
-    setLocationMessage("現在地を取得中です。");
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      setNearby({ latitude: coords.latitude, longitude: coords.longitude, radius: 1000 });
-      setLocationMessage("現在地から約1 kmの店舗を検索しています。");
-      setLocating(false);
-      navigate({ area: null, bounds: null, page: null, sort: "distance" });
-    }, (error) => {
-      setLocating(false);
-      setLocationMessage(error.code === 1 ? "現在地の利用が許可されませんでした。エリアを選んで検索できます。" : "現在地を取得できませんでした。もう一度お試しください。");
-    }, { timeout: 8000, maximumAge: 30_000 });
+  function changeFilter(key: keyof SearchFilters, value: string) {
+    if (value === filters[key]) return;
+    navigate({ [key]: value, page: null }, key === "q" ? "replace" : "push");
   }
 
   function clearSearch() {
-    setNearby(undefined);
-    setLocationMessage("");
     navigate({ area: null, q: null, category: null, maxBudget: null, sort: null, page: null, bounds: null });
   }
 
@@ -172,12 +154,7 @@ export function LunchMap() {
           </header>
 
           <div className="sidebar-content">
-            <SearchPanel key={JSON.stringify([filters, Boolean(nearby)])} filters={filters} navigate={navigate} nearby={Boolean(nearby)}
-              locating={locating} locationMessage={locationMessage} onNearby={searchNearby} onClearNearby={() => {
-                setNearby(undefined);
-                setLocationMessage("");
-                navigate({ sort: filters.sort === "distance" ? null : filters.sort, page: null });
-              }} />
+            <SearchPanel filters={filters} onChange={changeFilter} />
             <div className="results-toolbar">
               <h2 id="results-heading" tabIndex={-1}>検索結果 <span aria-live="polite">{results.data && `${results.data.total}件`}</span></h2>
               {searchParams.has("bounds") && <Button type="button" size="s" variant="ghost" onClick={() => navigate({ bounds: null, page: null })}>範囲を解除</Button>}
@@ -191,7 +168,7 @@ export function LunchMap() {
                 <div className="empty-state">
                   <h3>条件に合うお店がありません</h3>
                   <p>エリアや予算を広げるか、キーワードを短くしてお試しください。</p>
-                  {(browsingSearch || nearby) && <Button type="button" variant="secondary" onClick={clearSearch}>条件をクリア</Button>}
+                  {requestParams.size > 0 && <Button type="button" variant="secondary" onClick={clearSearch}>条件をクリア</Button>}
                 </div>
               )}
               {pageCount > 1 && (
@@ -204,7 +181,7 @@ export function LunchMap() {
             </section>
           </div>
         </div>
-        <MapPanel items={pageItems} area={filters.area} selected={selected} nearby={nearby} dialogRef={dialogRef} onOpen={openRestaurant} />
+        <MapPanel items={pageItems} area={filters.area} selected={selected} dialogRef={dialogRef} onOpen={openRestaurant} />
       </main>
 
       <Dialog ref={dialogRef} className="restaurant-drawer" aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }}>
@@ -223,48 +200,47 @@ export function LunchMap() {
     </div>
   );
 }
-function SearchPanel({ filters, navigate, nearby, locating, locationMessage, onNearby, onClearNearby }: {
+function SearchPanel({ filters, onChange }: {
   filters: SearchFilters;
-  navigate: (updates: Record<string, string | null>) => void;
-  nearby: boolean;
-  locating: boolean;
-  locationMessage: string;
-  onNearby: () => void;
-  onClearNearby: () => void;
+  onChange: (key: keyof SearchFilters, value: string) => void;
 }) {
-  const [draft, setDraft] = useState({ ...filters, sort: !nearby && filters.sort === "distance" ? "name" : filters.sort });
-
-  function submitSearch(event: FormEvent) {
-    event.preventDefault();
-    navigate({ ...draft, page: null });
-  }
+  const [composingQuery, setComposingQuery] = useState<string | null>(null);
+  const isComposing = useRef(false);
 
   return (
-    <form className="search-panel" onSubmit={submitSearch} aria-label="ランチ検索条件">
-      <TextInput label="店名・キーワード" id="query" type="search" maxLength={120} placeholder="うどん、定食など" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
+    <div className="search-panel" role="search" aria-label="ランチ検索条件">
+      <TextInput label="店名・キーワード" id="query" type="search" maxLength={120} placeholder="うどん、定食など"
+        value={composingQuery ?? filters.q}
+        onCompositionStart={(e) => {
+          isComposing.current = true;
+          setComposingQuery(e.currentTarget.value);
+        }}
+        onCompositionEnd={(e) => {
+          isComposing.current = false;
+          setComposingQuery(null);
+          onChange("q", e.currentTarget.value);
+        }}
+        onChange={(e) => {
+          if (isComposing.current) setComposingQuery(e.currentTarget.value);
+          else onChange("q", e.currentTarget.value);
+        }} />
       <div className="filter-fields">
-        <Select label="エリア" id="area" value={draft.area} onChange={(e) => setDraft({ ...draft, area: e.target.value })}>
+        <Select label="エリア" id="area" value={filters.area} onChange={(e) => onChange("area", e.target.value)}>
           <option value="">小倉北区全体</option>
           {areaOptions.map((area) => <option key={area}>{area}</option>)}
         </Select>
-        <Select label="ジャンル" id="category" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
+        <Select label="ジャンル" id="category" value={filters.category} onChange={(e) => onChange("category", e.target.value)}>
           <option value="">すべて</option>
           {categories.map((category) => <option key={category}>{category}</option>)}
         </Select>
-        <Select label="予算上限" id="max-budget" value={draft.maxBudget} onChange={(e) => setDraft({ ...draft, maxBudget: e.target.value })}>
+        <Select label="予算上限" id="max-budget" value={filters.maxBudget} onChange={(e) => onChange("maxBudget", e.target.value)}>
           <option value="">指定なし</option><option value="1000">1,000円</option><option value="1400">1,400円</option><option value="1800">1,800円</option>
         </Select>
-        <Select label="並び順" id="sort" value={draft.sort} onChange={(e) => setDraft({ ...draft, sort: e.target.value })}>
+        <Select label="並び順" id="sort" value={filters.sort} onChange={(e) => onChange("sort", e.target.value)}>
           <option value="name">店名順</option><option value="budget">予算が低い順</option>
-          {nearby && <option value="distance">現在地に近い順</option>}
         </Select>
       </div>
-      <Button type="submit" className="search-submit">検索する</Button>
-      <Button type="button" variant="secondary" onClick={nearby ? onClearNearby : onNearby} disabled={locating}>
-        {nearby ? "現在地の検索を解除" : "現在地の近くを検索"}
-      </Button>
-      {locationMessage && <p className="search-message" role="status">{locationMessage}</p>}
-    </form>
+    </div>
   );
 }
 

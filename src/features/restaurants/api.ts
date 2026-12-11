@@ -25,23 +25,29 @@ export function jsonOptions(method: "POST" | "PATCH", data: unknown, token?: str
 
 type RequestState<T> = { key: string; data?: T; error?: Error };
 
-export function useApi<T>(path: string | null, body?: string, token?: string) {
+export function useApi<T>(path: string | null, { token, delay = 0 }: { token?: string; delay?: number } = {}) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<RequestState<T>>();
-  const key = JSON.stringify([path, body, token]);
+  const key = JSON.stringify([path, token]);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
-    const headers = new Headers();
-    if (body) headers.set("Content-Type", "application/json");
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    api<T>(path, { headers, ...(body ? { method: "POST", body } : {}), signal: controller.signal }).then((data) => {
-      if (!controller.signal.aborted) setState({ key, data });
-    }).catch((error: Error) => {
-      if (!controller.signal.aborted) setState({ key, error });
-    });
-    return () => controller.abort();
-  }, [path, body, token, key, revision]);
+    const fetchData = () => {
+      const headers = new Headers();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      api<T>(path, { headers, signal: controller.signal }).then((data) => {
+        if (!controller.signal.aborted) setState({ key, data });
+      }).catch((error: Error) => {
+        if (!controller.signal.aborted) setState({ key, error });
+      });
+    };
+    const timer = delay > 0 ? window.setTimeout(fetchData, delay) : undefined;
+    if (timer === undefined) fetchData();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [path, token, delay, key, revision]);
   const current = state?.key === key ? state : undefined;
   return { data: current?.data, error: current?.error, loading: Boolean(path && !current), reload: () => setRevision((value) => value + 1) };
 }

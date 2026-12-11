@@ -125,8 +125,7 @@ describe("LunchMap Worker", () => {
     expect(details.hours).toContain("火 定休");
     const search = await (await call("/api/restaurants?category=noodles&maxBudget=1200&area=kokura")).json();
     expect(search.total).toBe(1);
-    const nearby = await (await call("/api/restaurants/nearby?sort=distance", "POST", { latitude: 33.882213, longitude: 130.880622, radius: 250 })).json();
-    expect(nearby.items[0].id).toBe(id);
+    expect((await call("/api/restaurants/nearby", "POST", {})).status).toBe(404);
   });
 
   it("stores display hours and tags separately from weekly hours and makes tags searchable", async () => {

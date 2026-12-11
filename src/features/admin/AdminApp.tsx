@@ -13,7 +13,7 @@ const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hos
 
 export default function AdminApp() {
   const [token, setToken] = useState(() => isLocal ? sessionStorage.getItem(tokenKey) ?? "" : "");
-  const session = useApi<{ authorized: boolean }>("/api/admin/session", undefined, token);
+  const session = useApi<{ authorized: boolean }>("/api/admin/session", { token });
   const path = window.location.pathname.replace(/\/$/, "");
 
   function saveToken(event: FormEvent<HTMLFormElement>) {
@@ -72,7 +72,7 @@ type Row = Pick<AdminRestaurant, "id" | "name" | "status" | "version">;
 
 function AdminRestaurantList({ token }: { token: string }) {
   const [filters, setFilters] = useState("");
-  const result = useApi<Row[]>(`/api/admin/restaurants?${filters}`, undefined, token);
+  const result = useApi<Row[]>(`/api/admin/restaurants?${filters}`, { token });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
@@ -102,7 +102,7 @@ function AdminRestaurantList({ token }: { token: string }) {
 }
 
 function EditRoute({ id, token }: { id?: string; token: string }) {
-  const detail = useApi<AdminRestaurant>(id ? `/api/admin/restaurants/${encodeURIComponent(id)}` : null, undefined, token);
+  const detail = useApi<AdminRestaurant>(id ? `/api/admin/restaurants/${encodeURIComponent(id)}` : null, { token });
   const areas = useApi<Catalog["areas"]>("/api/areas");
   const categories = useApi<Catalog["categories"]>("/api/categories");
   const error = detail.error ?? areas.error ?? categories.error;

@@ -27,7 +27,6 @@ export type RestaurantDetailData = Restaurant & {
 } & PhotoGallery;
 
 export type SearchFilters = { area: string; q: string; category: string; maxBudget: string; sort: string };
-export type Nearby = { latitude: number; longitude: number; radius: number };
 export type Bounds = [west: number, south: number, east: number, north: number];
 
 export type BusinessDay = {

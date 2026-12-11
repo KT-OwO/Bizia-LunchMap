@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import biziaIconUrl from "../../../icons/bizia-icon.png";
 import { districtStyle } from "./kokurakita-map";
 import { areaCenters, areaOptions } from "./areas";
-import type { Nearby, RestaurantSummary } from "./types";
+import type { RestaurantSummary } from "./types";
 
 // BIZIA KOKURA（魚町3丁目5-5）と、泉台4丁目の図形中心点。
 const biziaLocation: LngLatLike = [130.880622, 33.882213];
@@ -43,11 +43,10 @@ function detailOffset(map: HTMLElement, drawer: HTMLDialogElement | null): [numb
   return [-Math.max(0, mapRect.right - detailRect.left) / 2, 0];
 }
 
-export function MapPanel({ items, area, selected, nearby, dialogRef, onOpen }: {
+export function MapPanel({ items, area, selected, dialogRef, onOpen }: {
   items: RestaurantSummary[];
   area: string;
   selected: RestaurantSummary | undefined;
-  nearby: Nearby | undefined;
   dialogRef: RefObject<HTMLDialogElement | null>;
   onOpen: (item: RestaurantSummary, trigger: HTMLElement) => void;
 }) {
@@ -174,10 +173,6 @@ export function MapPanel({ items, area, selected, nearby, dialogRef, onOpen }: {
       instance.stop();
     };
   }, [selectedId, selectedLatitude, selectedLongitude, dialogRef]);
-
-  useEffect(() => {
-    if (nearby) mapRef.current?.jumpTo({ center: [nearby.longitude, nearby.latitude], zoom: 15 });
-  }, [nearby]);
 
   return (
     <section className="map-panel" aria-label="北九州市小倉北区の地図">

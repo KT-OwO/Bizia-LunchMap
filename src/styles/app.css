@@ -22,8 +22,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .field__label { color: var(--kt-ink-soft); font-size: 12px; font-weight: 600; }
 .search-panel .mds--text-input, .search-panel .mds--select-input { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--kt-border-strong); border-radius: 7px; color: var(--kt-ink); background: var(--kt-background); }
 .search-panel .mds--select-input { padding-right: 4px; }
-.search-submit { justify-self: stretch; }
-.search-message { margin: 0; color: var(--kt-ink-muted); font-size: 12px; }
 .results-toolbar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 20px; border-block: 1px solid var(--kt-border); background: var(--kt-surface); }
 .results-toolbar h2 { margin: 0; font-size: 14px; }
 .results-toolbar h2 span { margin-left: 6px; color: var(--kt-accent-strong); font-size: 18px; }

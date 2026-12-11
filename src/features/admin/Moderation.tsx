@@ -10,8 +10,8 @@ export function Moderation({ token }: { token: string }) {
   const [view, setView] = useState<View>("pending");
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [busy, setBusy] = useState<string>();
-  const photos = useApi<Photo[]>(view === "ratings" ? null : `/api/admin/photos?status=${view}`, undefined, token);
-  const ratings = useApi<Rating[]>(view === "ratings" ? "/api/admin/ratings" : null, undefined, token);
+  const photos = useApi<Photo[]>(view === "ratings" ? null : `/api/admin/photos?status=${view}`, { token });
+  const ratings = useApi<Rating[]>(view === "ratings" ? "/api/admin/ratings" : null, { token });
   const current = view === "ratings" ? ratings : photos;
 
   async function save(path: string, id: string, payload: Record<string, string | boolean>) {
