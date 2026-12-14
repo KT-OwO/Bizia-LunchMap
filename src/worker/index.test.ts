@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "./index";
 import type { Env } from "./http";
+import { BIZIA_LATITUDE, BIZIA_LONGITUDE, LATITUDE_METERS_SQUARED, LONGITUDE_METERS_SQUARED } from "../features/restaurants/walking";
 
 const schema = readFileSync(new URL("../../schema.sql", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../migrations/0001_posting.sql", import.meta.url), "utf8");
@@ -74,6 +75,39 @@ const store = {
 };
 
 describe("LunchMap Worker", () => {
+  it("derives walking minutes from coordinates, including when publishing without an area", async () => {
+    const { call } = fixture();
+    const endpoint = "/api/admin/restaurants";
+    const latitudeAt = (meters: number) => BIZIA_LATITUDE + meters / Math.sqrt(LATITUDE_METERS_SQUARED);
+    const input = { ...store, areaId: undefined, status: "published", longitude: BIZIA_LONGITUDE };
+    const near = await call(endpoint, "POST", { ...input, name: "Near", latitude: latitudeAt(399) }, true);
+    const far = await call(endpoint, "POST", { ...input, name: "Far", latitude: latitudeAt(401) }, true);
+    expect(near.status).toBe(201);
+    expect(far.status).toBe(201);
+    const { id } = await near.json();
+    expect((await (await call(`/api/restaurants/${id}`)).json()).walkingMinutes).toBe(5);
+    expect(await (await call("/api/restaurants?maxWalkMinutes=5&category=noodles&maxBudget=1400&pageSize=1")).json())
+      .toMatchObject({ total: 1, items: [{ id, walkingMinutes: 5 }] });
+    expect((await (await call("/api/restaurants?maxWalkMinutes=6")).json()).items.map((item: { walkingMinutes: number }) => item.walkingMinutes))
+      .toEqual([6, 5]);
+    expect((await call("/api/restaurants?maxWalkMinutes=0")).status).toBe(400);
+
+    expect((await call(`${endpoint}/${id}`, "PATCH", { ...input, version: 1, latitude: latitudeAt(401) }, true)).status).toBe(200);
+    expect((await (await call("/api/restaurants?maxWalkMinutes=5")).json()).total).toBe(0);
+
+    for (const [minutes, meters] of [[29, 2319], [30, 2321], [31, 2401]]) {
+      const longitude = BIZIA_LONGITUDE + meters / Math.sqrt(LONGITUDE_METERS_SQUARED);
+      const created = await call(endpoint, "POST", { ...input, name: `Walk ${minutes}`, latitude: BIZIA_LATITUDE, longitude }, true);
+      expect(created.status).toBe(201);
+    }
+    const limited = await (await call("/api/restaurants?maxWalkMinutes=30")).json();
+    expect(limited.total).toBe(4);
+    expect(limited.items).toContainEqual(expect.objectContaining({ walkingMinutes: 30 }));
+    const unlimited = await (await call("/api/restaurants")).json();
+    expect(unlimited.total).toBe(5);
+    expect(unlimited.items).toContainEqual(expect.objectContaining({ walkingMinutes: 31 }));
+  });
+
   it("looks up address coordinates only for admins and returns matches within Kokurakita", async () => {
     const { call } = fixture();
     const endpoint = "/api/admin/address-lookup";

@@ -1,10 +1,11 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { AdminRestaurant, BusinessDay, Catalog, PhotoGallery, RestaurantDetailData, RestaurantPage, RestaurantSummary } from "../features/restaurants/types";
+import { BIZIA_LATITUDE, BIZIA_LONGITUDE, LATITUDE_METERS_SQUARED, LONGITUDE_METERS_SQUARED, WALK_METERS_PER_MINUTE, walkingMinutes } from "../features/restaurants/walking";
 import { invalid, missing, rows } from "./http";
 
 export const weekdayNames = ["日", "月", "火", "水", "木", "金", "土"];
 
-type SummaryRow = Omit<RestaurantSummary, "location"> & { latitude: number; longitude: number };
+type SummaryRow = Omit<RestaurantSummary, "location" | "walkingMinutes"> & { latitude: number; longitude: number };
 const summaryFields = `r.id, r.name, a.name AS area, r.latitude, r.longitude,
   r.lunch_budget_min AS budgetMin, r.lunch_budget_max AS budgetMax,
   COALESCE((SELECT group_concat(c.name, ' / ') FROM restaurant_categories rc
@@ -12,7 +13,7 @@ const summaryFields = `r.id, r.name, a.name AS area, r.latitude, r.longitude,
 const fromRestaurant = "FROM restaurants r JOIN areas a ON a.id = r.area_id";
 
 function toSummary({ latitude, longitude, ...item }: SummaryRow): RestaurantSummary {
-  return { ...item, location: [latitude, longitude] };
+  return { ...item, location: [latitude, longitude], walkingMinutes: walkingMinutes(latitude, longitude) };
 }
 
 export async function getCatalog(db: D1Database): Promise<Catalog> {
@@ -31,10 +32,20 @@ export async function searchPublished(db: D1Database, params: URLSearchParams): 
   const conditions = ["r.status = 'published'"];
   const values: unknown[] = [];
   const area = params.get("area");
+  const maxWalkMinutes = params.get("maxWalkMinutes");
   const query = params.get("q")?.trim();
   const category = params.get("category");
   const budget = params.get("maxBudget");
 
+  if (maxWalkMinutes !== null) {
+    const minutes = Number(maxWalkMinutes);
+    if (!Number.isSafeInteger(minutes) || minutes < 1) throw invalid("徒歩分数の上限を正しく指定してください。");
+    conditions.push(`((r.latitude - ?) * (r.latitude - ?) * ?
+      + (r.longitude - ?) * (r.longitude - ?) * ?) <= ?`);
+    values.push(BIZIA_LATITUDE, BIZIA_LATITUDE, LATITUDE_METERS_SQUARED,
+      BIZIA_LONGITUDE, BIZIA_LONGITUDE, LONGITUDE_METERS_SQUARED,
+      (minutes * WALK_METERS_PER_MINUTE) ** 2);
+  }
   if (area) {
     conditions.push("(a.id = ? OR a.name = ?)");
     values.push(area, area);

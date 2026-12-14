@@ -6,11 +6,12 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { ApiError, useApi } from "./api";
-import { areaOptions, categories } from "./areas";
+import { categories } from "./categories";
 import { MapPanel } from "./MapPanel";
 import { RestaurantDetail } from "./RestaurantDetail";
 import { budgetLabel } from "./search";
 import type { RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
+import { walkingLimits } from "./walking";
 
 const noRestaurants: RestaurantSummary[] = [];
 const SEARCH_CHANGE = "lunchmap:searchchange";
@@ -36,8 +37,9 @@ function getServerSearch() {
 }
 
 function paramsToFilters(params: URLSearchParams): SearchFilters {
+  const minutes = Number(params.get("maxWalkMinutes"));
   return {
-    area: areaOptions.find((area) => area === params.get("area")) ?? "",
+    maxWalkMinutes: walkingLimits.includes(minutes) ? String(minutes) : "",
     q: params.get("q") ?? "",
     category: params.get("category") === "麺" ? "麺類" : params.get("category") ?? "",
     maxBudget: params.get("maxBudget") ?? "",
@@ -59,6 +61,8 @@ export function LunchMap() {
   const modalEntry = useRef<string | null>(null);
   const requestParams = new URLSearchParams(browsingSearch);
   requestParams.delete("view");
+  requestParams.delete("area");
+  if (!filters.maxWalkMinutes) requestParams.delete("maxWalkMinutes");
   if (filters.sort === "name") requestParams.delete("sort");
   const results = useApi<RestaurantPage>(`/api/restaurants?${requestParams}`, { delay: filters.q ? 250 : 0 });
   const pageItems = results.data?.items ?? noRestaurants;
@@ -96,11 +100,11 @@ export function LunchMap() {
 
   function changeFilter(key: keyof SearchFilters, value: string) {
     if (value === filters[key]) return;
-    navigate({ [key]: value, page: null }, key === "q" ? "replace" : "push");
+    navigate({ [key]: value, area: null, page: null }, key === "q" ? "replace" : "push");
   }
 
   function clearSearch() {
-    navigate({ area: null, q: null, category: null, maxBudget: null, sort: null, page: null, bounds: null });
+    navigate({ area: null, maxWalkMinutes: null, q: null, category: null, maxBudget: null, sort: null, page: null, bounds: null });
   }
 
   function closeRestaurant() {
@@ -167,7 +171,7 @@ export function LunchMap() {
               )) : (
                 <div className="empty-state">
                   <h3>条件に合うお店がありません</h3>
-                  <p>エリアや予算を広げるか、キーワードを短くしてお試しください。</p>
+                  <p>徒歩分数や予算の条件を変えるか、キーワードを短くしてお試しください。</p>
                   {requestParams.size > 0 && <Button type="button" variant="secondary" onClick={clearSearch}>条件をクリア</Button>}
                 </div>
               )}
@@ -181,7 +185,7 @@ export function LunchMap() {
             </section>
           </div>
         </div>
-        <MapPanel items={pageItems} area={filters.area} selected={selected} dialogRef={dialogRef} onOpen={openRestaurant} />
+        <MapPanel items={pageItems} selected={selected} dialogRef={dialogRef} onOpen={openRestaurant} />
       </main>
 
       <Dialog ref={dialogRef} className="restaurant-drawer" aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }}>
@@ -225,9 +229,9 @@ function SearchPanel({ filters, onChange }: {
           else onChange("q", e.currentTarget.value);
         }} />
       <div className="filter-fields">
-        <Select label="エリア" id="area" value={filters.area} onChange={(e) => onChange("area", e.target.value)}>
-          <option value="">小倉北区全体</option>
-          {areaOptions.map((area) => <option key={area}>{area}</option>)}
+        <Select label="BIZIAから徒歩（目安）" id="max-walk-minutes" value={filters.maxWalkMinutes} onChange={(e) => onChange("maxWalkMinutes", e.target.value)}>
+          {walkingLimits.map((minutes) => <option key={minutes} value={minutes}>{minutes}分以内</option>)}
+          <option value="">指定なし</option>
         </Select>
         <Select label="ジャンル" id="category" value={filters.category} onChange={(e) => onChange("category", e.target.value)}>
           <option value="">すべて</option>
@@ -249,7 +253,7 @@ function RestaurantCard({ item, selected, onOpen }: { item: RestaurantSummary; s
     <article className="restaurant-card">
       <button type="button" className={`restaurant-card__button ${selected ? "is-selected" : ""}`} onClick={(event) => onOpen(item, event.currentTarget)}>
         <span className="restaurant-card__category">{item.category.split(" / ")[0] || "店舗"}</span>
-        <span className="restaurant-card__info"><strong>{item.name}</strong><small>{item.area} · {budgetLabel(item)}</small></span>
+        <span className="restaurant-card__info"><strong>{item.name}</strong><small>BIZIAから徒歩約{item.walkingMinutes}分 · {budgetLabel(item)}</small></span>
         <span className="restaurant-card__arrow" aria-hidden="true">›</span>
       </button>
     </article>

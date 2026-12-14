@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { BusinessDay, RestaurantInput } from "../features/restaurants/types";
+import { LATITUDE_METERS_SQUARED, LONGITUDE_METERS_SQUARED } from "../features/restaurants/walking";
 import districtJson from "../features/restaurants/kokurakita.geojson?raw";
 import { HttpError, invalid, isRecord, rows, type Env } from "./http";
 import { getAdminRestaurant, type AdminListItem } from "./restaurants";
@@ -145,7 +146,7 @@ async function validateRestaurant(db: D1Database, body: Record<string, unknown>)
   }
 
   const name = optionalText("name", 120);
-  const areaId = optionalText("areaId", 80);
+  let areaId = optionalText("areaId", 80);
   const address = optionalText("address", 240);
   const description = optionalText("description", 3000);
   const phone = optionalText("phone", 40);
@@ -175,7 +176,7 @@ async function validateRestaurant(db: D1Database, body: Record<string, unknown>)
     errors.latitude = "北九州市小倉北区の座標を入力してください。";
   }
   if (status === "published") {
-    for (const [key, value] of Object.entries({ name, areaId, address, latitude, longitude, checkedAt })) {
+    for (const [key, value] of Object.entries({ name, address, latitude, longitude, checkedAt })) {
       if (value === null) errors[key] ??= "公開にはこの項目が必要です。";
     }
   }
@@ -198,6 +199,15 @@ async function validateRestaurant(db: D1Database, body: Record<string, unknown>)
   if (Object.keys(errors).length || !categoryIds || businessDays === null) throw invalid("入力内容を確認してください。", errors);
 
   if (areaId && !await db.prepare("SELECT 1 FROM areas WHERE id = ?").bind(areaId).first()) errors.areaId = "エリアが見つかりません。";
+  // Keep the legacy area_id populated for the existing published-row constraint.
+  if (!areaId && latitude !== null && longitude !== null) {
+    const area = await db.prepare(`SELECT id FROM areas ORDER BY
+      (center_latitude - ?) * (center_latitude - ?) * ? +
+      (center_longitude - ?) * (center_longitude - ?) * ?, id LIMIT 1`)
+      .bind(latitude, latitude, LATITUDE_METERS_SQUARED, longitude, longitude, LONGITUDE_METERS_SQUARED).first<{ id: string }>();
+    areaId = area?.id ?? null;
+    if (!areaId && status === "published") throw new HttpError(500, "missing_area_catalog", "エリアの初期データがありません。");
+  }
   if (categoryIds.length) {
     const valid = await rows<{ id: string }>(db, "SELECT id FROM categories WHERE id IN (SELECT value FROM json_each(?))", JSON.stringify(categoryIds));
     if (valid.length !== categoryIds.length) errors.categoryIds = "ジャンルが見つかりません。";

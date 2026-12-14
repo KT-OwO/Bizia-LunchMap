@@ -3,11 +3,11 @@ import { LngLatBounds, Map, Marker, MercatorCoordinate, NavigationControl, type 
 import "maplibre-gl/dist/maplibre-gl.css";
 import biziaIconUrl from "../../../icons/bizia-icon.png";
 import { districtStyle } from "./kokurakita-map";
-import { areaCenters, areaOptions } from "./areas";
 import type { RestaurantSummary } from "./types";
+import { BIZIA_LATITUDE, BIZIA_LONGITUDE } from "./walking";
 
 // BIZIA KOKURA（魚町3丁目5-5）と、泉台4丁目の図形中心点。
-const biziaLocation: LngLatLike = [130.880622, 33.882213];
+const biziaLocation: LngLatLike = [BIZIA_LONGITUDE, BIZIA_LATITUDE];
 const southwest: LngLatLike = [130.848307, 33.863379];
 const projectedCenter = MercatorCoordinate.fromLngLat(biziaLocation);
 const projectedSouthwest = MercatorCoordinate.fromLngLat(southwest);
@@ -27,10 +27,6 @@ function minimumZoom(width: number, height: number) {
   return Math.log2(Math.max(width / widthAtZoomZero, height / heightAtZoomZero)) + 1e-9;
 }
 
-function resetView(instance: Map) {
-  instance.jumpTo({ center: biziaLocation, zoom: instance.getMinZoom() + initialZoomOffset });
-}
-
 function toLngLat([latitude, longitude]: RestaurantSummary["location"]): LngLatLike {
   return [longitude, latitude];
 }
@@ -43,9 +39,8 @@ function detailOffset(map: HTMLElement, drawer: HTMLDialogElement | null): [numb
   return [-Math.max(0, mapRect.right - detailRect.left) / 2, 0];
 }
 
-export function MapPanel({ items, area, selected, dialogRef, onOpen }: {
+export function MapPanel({ items, selected, dialogRef, onOpen }: {
   items: RestaurantSummary[];
-  area: string;
   selected: RestaurantSummary | undefined;
   dialogRef: RefObject<HTMLDialogElement | null>;
   onOpen: (item: RestaurantSummary, trigger: HTMLElement) => void;
@@ -117,14 +112,6 @@ export function MapPanel({ items, area, selected, dialogRef, onOpen }: {
       mapRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    const instance = mapRef.current;
-    if (!instance) return;
-    const selectedArea = areaOptions.find((option) => option === area);
-    if (selectedArea) instance.jumpTo({ center: toLngLat(areaCenters[selectedArea]), zoom: 14 });
-    else resetView(instance);
-  }, [area]);
 
   useEffect(() => {
     const instance = mapRef.current;

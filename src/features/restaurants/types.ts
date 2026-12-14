@@ -16,17 +16,20 @@ export type Restaurant = {
   location: [latitude: number, longitude: number];
 };
 
-export type RestaurantSummary = Pick<Restaurant, "id" | "name" | "area" | "category" | "budgetMin" | "budgetMax" | "location">;
+export type RestaurantSummary = Pick<Restaurant, "id" | "name" | "area" | "category" | "budgetMin" | "budgetMax" | "location"> & {
+  walkingMinutes: number;
+};
 export type RestaurantPage = { items: RestaurantSummary[]; total: number; page: number; pageSize: number };
 export type PublishedPhoto = { id: string; url: string };
 export type PhotoGallery = { photos: PublishedPhoto[]; photoTotal: number; photoPage: number; photoPageSize: number };
 export type RestaurantDetailData = Restaurant & {
+  walkingMinutes: number;
   openingHours: string | null;
   tags: string[];
   rating: { average: number | null; count: number };
 } & PhotoGallery;
 
-export type SearchFilters = { area: string; q: string; category: string; maxBudget: string; sort: string };
+export type SearchFilters = { maxWalkMinutes: string; q: string; category: string; maxBudget: string; sort: string };
 export type Bounds = [west: number, south: number, east: number, north: number];
 
 export type BusinessDay = {

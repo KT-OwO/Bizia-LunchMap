@@ -103,10 +103,9 @@ function AdminRestaurantList({ token }: { token: string }) {
 
 function EditRoute({ id, token }: { id?: string; token: string }) {
   const detail = useApi<AdminRestaurant>(id ? `/api/admin/restaurants/${encodeURIComponent(id)}` : null, { token });
-  const areas = useApi<Catalog["areas"]>("/api/areas");
   const categories = useApi<Catalog["categories"]>("/api/categories");
-  const error = detail.error ?? areas.error ?? categories.error;
-  if (error) return <p role="alert">{error.message} <Button type="button" onClick={() => { detail.reload(); areas.reload(); categories.reload(); }}>再試行</Button></p>;
-  if (detail.loading || !areas.data || !categories.data) return <p role="status">編集画面を読み込んでいます…</p>;
-  return <RestaurantEditor item={detail.data} catalog={{ areas: areas.data, categories: categories.data }} token={token} />;
+  const error = detail.error ?? categories.error;
+  if (error) return <p role="alert">{error.message} <Button type="button" onClick={() => { detail.reload(); categories.reload(); }}>再試行</Button></p>;
+  if (detail.loading || !categories.data) return <p role="status">編集画面を読み込んでいます…</p>;
+  return <RestaurantEditor item={detail.data} categories={categories.data} token={token} />;
 }

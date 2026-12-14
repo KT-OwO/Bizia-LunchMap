@@ -30,6 +30,7 @@ export function RestaurantDetail({ item, onRefresh }: { item: RestaurantDetailDa
           {item.description && <p className="dialog-lead">{item.description}</p>}
           <dl className="detail-list">
             <div><dt>住所</dt><dd>{item.address}</dd></div>
+            <div><dt>BIZIAから徒歩</dt><dd>約{item.walkingMinutes}分（直線距離からの概算）</dd></div>
             <div><dt>営業時間</dt><dd className="business-hours-display">{item.openingHours ?? "未確認"}</dd></div>
             {item.phone && <div><dt>電話</dt><dd>{item.phone}</dd></div>}
           </dl>

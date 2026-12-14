@@ -4,12 +4,13 @@ import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { ApiError, api, jsonOptions } from "../restaurants/api";
 import type { AdminRestaurant, Catalog } from "../restaurants/types";
+import { walkingMinutes } from "../restaurants/walking";
 import { statusLabels } from "./admin-labels";
 
 type Fields = "name" | "budgetMin" | "budgetMax" | "checkedAt" | "phone" | "website";
 type AddressMatch = { label: string; latitude: number; longitude: number };
 
-export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaurant; catalog: Catalog; token: string }) {
+export function RestaurantEditor({ item, categories, token }: { item?: AdminRestaurant; categories: Catalog["categories"]; token: string }) {
   const [saved, setSaved] = useState(item);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -22,6 +23,8 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
   const [match, setMatch] = useState<AddressMatch>();
   const [lookupError, setLookupError] = useState("");
   const errors = error instanceof ApiError ? error.fieldErrors ?? {} : {};
+  const minutes = latitude && longitude && Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180
+    ? walkingMinutes(Number(latitude), Number(longitude)) : null;
 
   function applyMatch(candidate: AddressMatch) {
     setLatitude(String(candidate.latitude));
@@ -66,7 +69,7 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
     try {
       const updated = await api<AdminRestaurant>(saved ? `/api/admin/restaurants/${saved.id}` : "/api/admin/restaurants",
         jsonOptions(saved ? "PATCH" : "POST", {
-          name: field("name"), areaId: field("areaId"), address: field("address"), description: field("description"),
+          name: field("name"), address: field("address"), description: field("description"),
           latitude: numberField("latitude"), longitude: numberField("longitude"),
           budgetMin: numberField("budgetMin"), budgetMax: numberField("budgetMax"),
           checkedAt: field("checkedAt"), phone: field("phone"), website: field("website"),
@@ -94,16 +97,9 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
       <h2>{saved ? "店舗を編集" : "店舗を登録"}</h2>
       <form className="admin-form" onSubmit={submit}>
         {input("name", "店名", { maxLength: 120 })}
-        <div className="admin-fields">
-          <Select id="admin-area" name="areaId" label="エリア" defaultValue={item?.areaId ?? ""} aria-invalid={Boolean(errors.areaId)}>
-            <option value="">選択してください</option>
-            {catalog.areas.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </Select>
-          <Select id="admin-status" name="status" label="掲載状態" defaultValue={item?.status ?? "draft"}>
-            {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </Select>
-        </div>
-        {errors.areaId && <p className="field__error">{errors.areaId}</p>}
+        <Select id="admin-status" name="status" label="掲載状態" defaultValue={item?.status ?? "draft"}>
+          {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </Select>
         <TextInput id="admin-address" name="address" label="住所" maxLength={240} value={address} readOnly={lookingUp}
           error={errors.address} onChange={(event) => {
             setAddress(event.target.value);
@@ -136,6 +132,14 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
             readOnly={lookingUp} error={errors.latitude} onChange={(event) => { setLatitude(event.target.value); setMatch(undefined); }} />
           <TextInput id="admin-longitude" name="longitude" label="経度" type="number" step="any" min={-180} max={180} value={longitude}
             readOnly={lookingUp} error={errors.longitude} onChange={(event) => { setLongitude(event.target.value); setMatch(undefined); }} />
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="admin-walking-minutes">BIZIAから徒歩（目安）</label>
+          <output id="admin-walking-minutes" htmlFor="admin-latitude admin-longitude">
+            {minutes === null ? "座標を入力すると自動で計算されます。" : `約${minutes}分（直線距離からの概算）`}
+          </output>
+        </div>
+        <div className="admin-fields">
           {input("budgetMin", "ランチ予算の下限（円）", { type: "number", step: "1", min: 0 })}
           {input("budgetMax", "ランチ予算の上限（円）", { type: "number", step: "1", min: 0 })}
           {input("checkedAt", "情報確認日", { type: "date" })}
@@ -150,7 +154,7 @@ export function RestaurantEditor({ item, catalog, token }: { item?: AdminRestaur
         <fieldset className="admin-fieldset">
           <legend>ジャンル</legend>
           <div className="admin-checks">
-            {catalog.categories.map(({ id, name }) => <label key={id}>
+            {categories.map(({ id, name }) => <label key={id}>
               <input type="checkbox" name="categoryIds" value={id} defaultChecked={item?.categoryIds.includes(id)} /> {name}
             </label>)}
           </div>
