@@ -1,22 +1,16 @@
-import { type ChangeEvent, type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { api, jsonOptions, useApi } from "./api";
-import type { PhotoGallery, RestaurantDetailData } from "./types";
+import { REVIEW_MAX_LENGTH, type PhotoGallery, type RestaurantDetailData, type ReviewPage } from "./types";
 
-export function RestaurantDetail({ item, onRefresh }: { item: RestaurantDetailData; onRefresh: () => void }) {
-  const ratingDialogRef = useRef<HTMLDialogElement>(null);
-  const averageLabel = item.rating.average?.toFixed(1);
-  const averageScore = Number(averageLabel ?? 0);
+type PostMode = "review" | "photo";
 
-  function openRating() {
-    const dialog = ratingDialogRef.current;
-    if (!dialog || dialog.open) return;
-    dialog.showModal();
-    const star = dialog.querySelector<HTMLInputElement>('input[name="score"]:checked:not(:disabled)')
-      ?? dialog.querySelector<HTMLInputElement>('input[name="score"]:not(:disabled)');
-    (star ?? dialog.querySelector<HTMLElement>(".dialog-close"))?.focus();
-  }
+export function RestaurantDetail({ item }: { item: RestaurantDetailData }) {
+  const [activeSection, setActiveSection] = useState<PostMode>("photo");
+  const [postMode, setPostMode] = useState<PostMode>();
+  const [photoPage, setPhotoPage] = useState(1);
+  const [reviewPage, setReviewPage] = useState(1);
 
   return (
     <>
@@ -34,26 +28,27 @@ export function RestaurantDetail({ item, onRefresh }: { item: RestaurantDetailDa
             <div><dt>営業時間</dt><dd className="business-hours-display">{item.openingHours ?? "未確認"}</dd></div>
             {item.phone && <div><dt>電話</dt><dd>{item.phone}</dd></div>}
           </dl>
-          <section className="community-section restaurant-rating" aria-labelledby="ratings-heading">
-            <div>
-              <h3 id="ratings-heading">利用者の評価</h3>
-              <p className="restaurant-rating-summary" aria-live="polite">
-                <span className="rating-average-stars" aria-hidden="true">
-                  {[0, 1, 2, 3, 4].map((index) => {
-                    const fill = Math.max(0, Math.min(100, Math.round((averageScore - index) * 100)));
-                    return <span className="rating-average-star" key={index}>☆<span style={{ clipPath: `inset(0 ${100 - fill}% 0 0)` }}>★</span></span>;
-                  })}
-                </span>
-                <span>{averageLabel === undefined ? "まだ評価はありません。" : `${averageLabel} / 5（${item.rating.count}件）`}</span>
-              </p>
+          <div className="community-section">
+            <div className="community-heading">
+              <div className="community-menu" role="group" aria-label="掲載済みの投稿の表示切り替え">
+                <Button id="photos-menu" type="button" size="s"
+                  aria-pressed={activeSection === "photo"} variant={activeSection === "photo" ? "primary" : "secondary"}
+                  onClick={() => setActiveSection("photo")}>写真</Button>
+                <Button id="reviews-menu" type="button" size="s"
+                  aria-pressed={activeSection === "review"} variant={activeSection === "review" ? "primary" : "secondary"}
+                  onClick={() => setActiveSection("review")}>口コミ</Button>
+              </div>
+              <Button type="button" variant="secondary" size="s" aria-haspopup="dialog" onClick={() => setPostMode(activeSection)}>
+                {activeSection === "photo" ? "写真を投稿" : "口コミを書く"}
+              </Button>
             </div>
-            <Button type="button" variant="secondary" size="s" aria-haspopup="dialog" onClick={openRating}>評価</Button>
-          </section>
-          <FoodPhotoGallery item={item} />
+            {activeSection === "photo" ? <FoodPhotoGallery item={item} page={photoPage} setPage={setPhotoPage} />
+              : <RestaurantReviews item={item} page={reviewPage} setPage={setReviewPage} />}
+          </div>
         </div>
       </div>
       <DetailActions item={item} />
-      <RatingDialog item={item} onRefresh={onRefresh} dialogRef={ratingDialogRef} />
+      {postMode && <PostDialog item={item} mode={postMode} onClose={() => setPostMode(undefined)} />}
     </>
   );
 }
@@ -115,14 +110,20 @@ function DetailActions({ item }: { item: RestaurantDetailData }) {
   );
 }
 
-function RatingDialog({ item, onRefresh, dialogRef }: { item: RestaurantDetailData; onRefresh: () => void; dialogRef: RefObject<HTMLDialogElement | null> }) {
-  const [score, setScore] = useState(0);
+function PostDialog({ item, mode, onClose }: { item: RestaurantDetailData; mode: PostMode; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [body, setBody] = useState("");
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [ratingSent, setRatingSent] = useState(false);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState<string>();
   const pressedOutside = useRef(false);
+  const canSubmit = mode === "review" ? Boolean(body.trim()) : photo !== null;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
 
   useEffect(() => {
     if (photo) return () => URL.revokeObjectURL(photo.preview);
@@ -143,71 +144,60 @@ function RatingDialog({ item, onRefresh, dialogRef }: { item: RestaurantDetailDa
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !score || (ratingSent && !photo)) return;
+    if (saving || complete || !canSubmit) return;
     setSaving(true);
     setError(undefined);
-    let accepted = ratingSent;
     try {
-      if (!accepted) {
-        await api(`/api/restaurants/${item.id}/ratings`, jsonOptions("POST", { score }));
-        accepted = true;
-        setRatingSent(true);
-        onRefresh();
-      }
-      if (photo) {
+      if (mode === "review") {
+        await api(`/api/restaurants/${item.id}/reviews`, jsonOptions("POST", { body: body.trim() }));
+      } else if (photo) {
         await api(`/api/restaurants/${item.id}/photos`, { method: "POST", body: photo.file, headers: { "Content-Type": photo.file.type } });
       }
-      setScore(0);
-      setPhoto(null);
-      setRatingSent(false);
       setComplete(true);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "時間をおいて再度お試しください。";
-      setError(accepted ? `写真を投稿できませんでした。${message}「評価」を押すと写真だけを再送信できます。` : `評価を投稿できませんでした。${message}`);
+      setError(message);
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Dialog ref={dialogRef} className="rating-dialog" aria-labelledby="rating-dialog-title"
+    <Dialog ref={dialogRef} className="post-dialog" aria-labelledby="post-dialog-title" onClose={onClose}
       onPointerDown={(event) => { pressedOutside.current = event.target === event.currentTarget; }}
       onClick={(event) => {
-        if (pressedOutside.current && event.target === event.currentTarget) event.currentTarget.close();
+        if (!saving && pressedOutside.current && event.target === event.currentTarget) event.currentTarget.close();
         pressedOutside.current = false;
       }}
-      onCancel={(event) => event.stopPropagation()}
+      onCancel={(event) => { event.stopPropagation(); if (saving) event.preventDefault(); }}
       onKeyDown={(event) => {
         // Let the browser handle Escape for this modal without closing the store drawer.
         if (event.key === "Escape") event.stopPropagation();
       }}>
-      <form className="rating-dialog-panel" onSubmit={submit}>
-        <button type="button" className="dialog-close" aria-label="投稿フォームを閉じる" onClick={() => dialogRef.current?.close()} />
-        <div className="rating-dialog-content">
-          <h2 id="rating-dialog-title">評価・写真の投稿</h2>
+      <form className="post-dialog-panel" onSubmit={submit}>
+        <button type="button" className="dialog-close" aria-label="投稿フォームを閉じる" disabled={saving} onClick={() => dialogRef.current?.close()} />
+        <div className="post-dialog-content">
+          <h2 id="post-dialog-title">{mode === "review" ? "口コミの投稿" : "食事写真の投稿"}</h2>
           <p>{item.name}</p>
-          <fieldset className="rating-stars" disabled={saving || ratingSent}>
-            <legend>評価を選ぶ</legend>
-            <div>
-              {[1, 2, 3, 4, 5].map((value) => (
-                <label key={value}>
-                  <input type="radio" name="score" value={value} aria-label={`${value} / 5`} checked={score === value}
-                    onChange={() => { setScore(value); setComplete(false); }} />
-                  <span aria-hidden="true" data-filled={value <= score}>{value <= score ? "★" : "☆"}</span>
-                </label>
-              ))}
+          {complete ? <p role="status">投稿を受け付けました。運営の確認後に公開されます。</p> : mode === "review" ? (
+            <div className="field">
+              <label className="field__label" htmlFor="review-body">口コミ本文</label>
+              <textarea id="review-body" rows={5} maxLength={REVIEW_MAX_LENGTH} autoFocus value={body} disabled={saving}
+                aria-describedby="review-body-help" onChange={(event) => setBody(event.target.value)} />
+              <small id="review-body-help">{REVIEW_MAX_LENGTH}文字まで。確認後に公開します。</small>
             </div>
-          </fieldset>
-          <div className="rating-photo">
-            <input type="file" id="food-photo" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} disabled={saving} aria-describedby="food-photo-help" />
-            <label htmlFor="food-photo" className="mds--btn mds--btn--secondary mds--btn--s">写真を選択</label>
-            <small id="food-photo-help">任意 · JPEG・PNG・WebP、1枚5 MBまで。確認後に公開します。</small>
-            {photo && <img src={photo.preview} alt="選択した食事写真のプレビュー" />}
-          </div>
+          ) : (
+            <div className="post-photo">
+              <input type="file" id="food-photo" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} disabled={saving} aria-describedby="food-photo-help" />
+              <label htmlFor="food-photo" className="mds--btn mds--btn--secondary mds--btn--s">写真を選択</label>
+              <small id="food-photo-help">JPEG・PNG・WebP、1枚5 MBまで。確認後に公開します。</small>
+              {photo && <img src={photo.preview} alt="選択した食事写真のプレビュー" />}
+            </div>
+          )}
         </div>
-        <footer className="rating-dialog-footer">
-          <Button type="submit" disabled={saving || !score || (ratingSent && !photo)}>{saving ? "送信中…" : "評価"}</Button>
-          {(ratingSent || complete) && <p role="status">ありがとうございます</p>}
+        <footer className="post-dialog-footer">
+          {complete ? <Button type="button" onClick={() => dialogRef.current?.close()}>閉じる</Button>
+            : <Button type="submit" disabled={saving || !canSubmit}>{saving ? "送信中…" : "投稿する"}</Button>}
           {error && <p role="alert">{error}</p>}
         </footer>
       </form>
@@ -215,13 +205,37 @@ function RatingDialog({ item, onRefresh, dialogRef }: { item: RestaurantDetailDa
   );
 }
 
-function FoodPhotoGallery({ item }: { item: RestaurantDetailData }) {
-  const [page, setPage] = useState(1);
+type PublishedPostsProps = { item: RestaurantDetailData; page: number; setPage: (page: number) => void };
+
+function RestaurantReviews({ item, page, setPage }: PublishedPostsProps) {
+  const result = useApi<ReviewPage>(page > 1 ? `/api/restaurants/${item.id}/reviews?page=${page}` : null);
+  const data = page === 1 ? item : result.data;
+
+  return (
+    <section aria-labelledby="reviews-menu">
+      {result.loading && <p role="status">口コミを読み込んでいます…</p>}
+      {result.error && <p role="alert">{result.error.message} <Button type="button" size="s" onClick={result.reload}>再試行</Button></p>}
+      {data && (data.reviews.length ? <ul className="review-list">
+        {data.reviews.map((review) => <li key={review.id}><p className="review-body">{review.body}</p></li>)}
+      </ul> : <p>まだ公開された口コミはありません。</p>)}
+      {data && (data.reviewPage > 1 || data.reviewTotal > data.reviewPageSize) && (
+        <nav className="pagination" aria-label="口コミのページ">
+          <Button type="button" size="s" variant="ghost" disabled={data.reviewPage <= 1} onClick={() => setPage(data.reviewPage - 1)}>前へ</Button>
+          <span>{data.reviewPage} / {Math.ceil(data.reviewTotal / data.reviewPageSize)}</span>
+          <Button type="button" size="s" variant="ghost" disabled={data.reviewPage >= Math.ceil(data.reviewTotal / data.reviewPageSize)}
+            onClick={() => setPage(data.reviewPage + 1)}>次へ</Button>
+        </nav>
+      )}
+    </section>
+  );
+}
+
+function FoodPhotoGallery({ item, page, setPage }: PublishedPostsProps) {
   const result = useApi<PhotoGallery>(page > 1 ? `/api/restaurants/${item.id}/photos?page=${page}` : null);
   const gallery = page === 1 ? item : result.data;
 
   return (
-    <section className="food-photo-gallery" aria-label="食事の写真">
+    <section aria-labelledby="photos-menu">
       {result.loading && <p role="status">写真を読み込んでいます…</p>}
       {result.error && <p role="alert">{result.error.message} <Button type="button" size="s" onClick={result.reload}>再試行</Button></p>}
       {gallery && (gallery.photos.length ? <ul className="food-photo-grid">

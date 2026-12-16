@@ -1,7 +1,7 @@
 import { listAdminRestaurants, lookupAddress, requireAdmin, saveRestaurant } from "./admin";
 import { checkWriteOrigin, HttpError, json, missing, readJson, type Env } from "./http";
-import { cleanupPhotos, getPhoto, moderatePhoto, moderateRating, postPhoto, postRating, reviewPhotos, reviewRatings } from "./posts";
-import { getAdminRestaurant, getCatalog, getPublishedPhotos, getPublishedRestaurant, searchPublished } from "./restaurants";
+import { cleanupPhotos, getPhoto, listReviewsForModeration, moderatePhoto, moderateReview, postPhoto, postReview, reviewPhotos } from "./posts";
+import { getAdminRestaurant, getCatalog, getPublishedPhotos, getPublishedRestaurant, getPublishedReviews, searchPublished } from "./restaurants";
 
 async function route(request: Request, url: URL, env: Env) {
   const [, apiPrefix, resource, id, action, extra] = url.pathname.split("/");
@@ -17,7 +17,8 @@ async function route(request: Request, url: URL, env: Env) {
     if (method === "GET" && !id) return json(await searchPublished(db, url.searchParams));
     if (method === "GET" && id && !action) return json(await getPublishedRestaurant(db, id));
     if (method === "GET" && id && action === "photos") return json(await getPublishedPhotos(db, id, Number(url.searchParams.get("page"))));
-    if (method === "POST" && id && action === "ratings") return postRating(env, id, (await readJson(request)).score);
+    if (method === "GET" && id && action === "reviews") return json(await getPublishedReviews(db, id, Number(url.searchParams.get("page"))));
+    if (method === "POST" && id && action === "reviews") return postReview(env, id, (await readJson(request)).body);
     if (method === "POST" && id && action === "photos") return postPhoto(request, env, id);
   }
   if (resource === "photos" && id && !action && method === "GET") return getPhoto(env, id);
@@ -38,9 +39,9 @@ async function route(request: Request, url: URL, env: Env) {
       if (method === "GET") return itemId ? getPhoto(env, itemId, true) : json(await reviewPhotos(env, url.searchParams.get("status") ?? "pending"));
       if (method === "PATCH" && itemId) return moderatePhoto(env, itemId, (await readJson(request)).status);
     }
-    if (collection === "ratings") {
-      if (method === "GET" && !itemId) return json(await reviewRatings(env, url.searchParams.get("restaurant") ?? undefined));
-      if (method === "PATCH" && itemId) return moderateRating(env, itemId, (await readJson(request)).visible);
+    if (collection === "reviews") {
+      if (method === "GET" && !itemId) return json(await listReviewsForModeration(env, url.searchParams.get("status") ?? "pending"));
+      if (method === "PATCH" && itemId) return moderateReview(env, itemId, (await readJson(request)).status);
     }
   }
   throw missing();

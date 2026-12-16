@@ -2,26 +2,29 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { api, apiFetch, jsonOptions, useApi } from "../restaurants/api";
 
-type Photo = { id: string; restaurantId: string; restaurantName: string; status: "pending" | "published"; createdAt: string };
-type Rating = { id: string; restaurantId: string; restaurantName: string; score: number; visible: 0 | 1; createdAt: string };
-type View = "pending" | "published" | "ratings";
+type Post = { id: string; restaurantName: string; status: "pending" | "published"; body?: string };
+const views = [
+  { kind: "photos", status: "pending", label: "確認待ちの写真" },
+  { kind: "photos", status: "published", label: "公開中の写真" },
+  { kind: "reviews", status: "pending", label: "確認待ちの口コミ" },
+  { kind: "reviews", status: "published", label: "公開中の口コミ" },
+] as const;
 
 export function Moderation({ token }: { token: string }) {
-  const [view, setView] = useState<View>("pending");
+  const [view, setView] = useState<(typeof views)[number]>(views[0]);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [busy, setBusy] = useState<string>();
-  const photos = useApi<Photo[]>(view === "ratings" ? null : `/api/admin/photos?status=${view}`, { token });
-  const ratings = useApi<Rating[]>(view === "ratings" ? "/api/admin/ratings" : null, { token });
-  const current = view === "ratings" ? ratings : photos;
+  const endpoint = `/api/admin/${view.kind}`;
+  const current = useApi<Post[]>(`${endpoint}?status=${view.status}`, { token });
 
-  async function save(path: string, id: string, payload: Record<string, string | boolean>) {
+  async function save(id: string, status: "published" | "rejected") {
     if (busy) return;
     setBusy(id);
     setMessage(undefined);
     try {
-      await api(path, jsonOptions("PATCH", payload, token));
+      await api(`${endpoint}/${id}`, jsonOptions("PATCH", { status }, token));
       current.reload();
-      setMessage({ text: "投稿の状態を更新しました。" });
+      setMessage({ text: status === "published" ? "投稿を掲載しました。" : "投稿を掲載対象から外しました。" });
     } catch (error) {
       setMessage({ text: error instanceof Error ? error.message : "更新できませんでした。", error: true });
     } finally {
@@ -33,36 +36,30 @@ export function Moderation({ token }: { token: string }) {
     <section className="admin-section">
       <h2>投稿管理</h2>
       <div className="admin-nav" role="group" aria-label="投稿を絞り込む">
-        {([{ key: "pending", label: "確認待ちの写真" }, { key: "published", label: "公開中の写真" }, { key: "ratings", label: "評価" }] as const).map(({ key, label }) => (
-          <Button key={key} type="button" size="s" aria-pressed={view === key} variant={view === key ? "primary" : "secondary"}
-            onClick={() => { setMessage(undefined); setView(key); }} disabled={Boolean(busy)}>{label}</Button>
+        {views.map((option) => (
+          <Button key={option.label} type="button" size="s" aria-pressed={view === option} variant={view === option ? "primary" : "secondary"}
+            onClick={() => { setMessage(undefined); setView(option); }} disabled={Boolean(busy)}>{option.label}</Button>
         ))}
       </div>
       {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
       {current.loading && <p role="status">投稿を読み込んでいます…</p>}
       {current.error && <p role="alert">{current.error.message} <Button type="button" onClick={current.reload}>再試行</Button></p>}
       {current.data?.length === 0 && <p>該当する投稿はありません。</p>}
-      {view === "ratings" ? (
-        <ul className="admin-list">
-          {ratings.data?.map((item) => <li key={item.id}>
-            <span>{item.restaurantName} · {item.score} / 5 · {item.visible ? "公開" : "非公開"}</span>
-            <Button type="button" size="s" variant="secondary" disabled={Boolean(busy)}
-              onClick={() => save(`/api/admin/ratings/${item.id}`, item.id, { visible: !item.visible })}>
-              {item.visible ? "非公開にする" : "公開する"}
-            </Button>
-          </li>)}
-        </ul>
-      ) : (
-        <ul className="admin-photo-grid">
-          {photos.data?.map((item) => <li key={item.id}>
-            <PhotoPreview id={item.id} name={item.restaurantName} token={token} />
+      {Boolean(current.data?.length) && (
+        <ul className={view.kind === "photos" ? "admin-photo-grid" : "review-list"}>
+          {current.data?.map((item) => <li key={item.id}>
+            {view.kind === "photos" && <PhotoPreview id={item.id} name={item.restaurantName} token={token} />}
             <p>{item.restaurantName}</p>
+            {item.body && <p className="review-body">{item.body}</p>}
             <div className="admin-nav">
               {item.status === "pending" && <Button type="button" size="s" disabled={Boolean(busy)}
-                onClick={() => save(`/api/admin/photos/${item.id}`, item.id, { status: "published" })}>公開する</Button>}
+                onClick={() => save(item.id, "published")}>掲載する</Button>}
               <Button type="button" size="s" variant="secondary" disabled={Boolean(busy)} onClick={() => {
-                if (window.confirm("この写真を非公開にして削除しますか？")) void save(`/api/admin/photos/${item.id}`, item.id, { status: "rejected" });
-              }}>{item.status === "pending" ? "掲載しない" : "削除する"}</Button>
+                const prompt = view.kind === "photos"
+                  ? item.status === "pending" ? "この写真を掲載せず、削除しますか？" : "この写真を非公開にして削除しますか？"
+                  : "この口コミを掲載対象から外しますか？";
+                if (window.confirm(prompt)) void save(item.id, "rejected");
+              }}>{item.status === "pending" ? "掲載しない" : view.kind === "photos" ? "削除する" : "公開を取り下げる"}</Button>
             </div>
           </li>)}
         </ul>

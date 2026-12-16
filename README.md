@@ -1,6 +1,6 @@
 # Bizia LunchMap
 
-北九州市小倉北区のランチ店を一覧・地図・詳細パネルで探せる React + Vite アプリです。運営側が D1 に店舗情報を登録し、利用者はログインなしで評価や食事写真を投稿できます。写真ファイルは非公開の Cloudflare R2 に保存し、運営側が公開した写真を店舗詳細に表示します。地図は OpenStreetMap を元にした Protomaps Light です。
+北九州市小倉北区のランチ店を一覧・地図・詳細パネルで探せる React + Vite アプリです。運営側が D1 に店舗情報を登録し、利用者はログインなしで口コミや食事写真を投稿できます。写真ファイルは非公開の Cloudflare R2 に保存し、運営側が公開した口コミと写真を店舗詳細に表示します。地図は OpenStreetMap を元にした Protomaps Light です。
 
 Node.js 22.12 以上を使用し、以下のコマンドはリポジトリのルートで実行してください。
 
@@ -47,6 +47,8 @@ npm run deploy
 
 ローカル用の `ADMIN_DEV_TOKEN` は公開環境の設定に含めません。検索エンジン向けの `noindex` はHTMLとWorkerのレスポンスに設定済みです。
 
+既存の公開環境を更新する場合も、デプロイ前に `npx wrangler d1 migrations apply my_app_db --remote` で未適用のマイグレーションを反映します。
+
 Cloudflare Workers Builds を利用する場合はリポジトリのルートを指定し、ビルドコマンドを `npm run build`、デプロイコマンドを `npx wrangler deploy` に設定します。
 
 ### GitHub Actions から公開
@@ -63,4 +65,4 @@ GitHub リポジトリの **Settings → Secrets and variables → Actions** に
 npm run db:init:local
 ```
 
-評価は5段階で、平均と件数を店舗詳細に表示します。食事写真はJPEG・PNG・WebPの1枚5 MBまでで、確認後に公開されます。
+口コミは1,000文字まで、食事写真はJPEG・PNG・WebPの1枚5 MBまでです。どちらも運営の確認後に公開されます。

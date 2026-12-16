@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { AdminRestaurant, BusinessDay, Catalog, PhotoGallery, RestaurantDetailData, RestaurantPage, RestaurantSummary } from "../features/restaurants/types";
+import type { AdminRestaurant, BusinessDay, Catalog, PhotoGallery, PublishedReview, RestaurantDetailData, RestaurantPage, RestaurantSummary, ReviewPage } from "../features/restaurants/types";
 import { BIZIA_LATITUDE, BIZIA_LONGITUDE, LATITUDE_METERS_SQUARED, LONGITUDE_METERS_SQUARED, WALK_METERS_PER_MINUTE, walkingMinutes } from "../features/restaurants/walking";
 import { invalid, missing, rows } from "./http";
 
@@ -129,6 +129,19 @@ export async function getPublishedPhotos(db: D1Database, id: string, requestedPa
   };
 }
 
+export async function getPublishedReviews(db: D1Database, id: string, requestedPage = 1): Promise<ReviewPage> {
+  const reviewPageSize = 10;
+  const found = await db.prepare(`SELECT (SELECT COUNT(*) FROM restaurant_reviews p
+    WHERE p.restaurant_id = r.id AND p.status = 'published') AS total
+    FROM restaurants r WHERE r.id = ? AND r.status = 'published'`).bind(id).first<{ total: number }>();
+  if (!found) throw missing();
+  const reviewPage = Math.min(Math.max(1, Math.floor(requestedPage) || 1), Math.max(1, Math.ceil(found.total / reviewPageSize)));
+  const reviews = await rows<PublishedReview>(db, `SELECT p.id, p.body, p.created_at AS createdAt FROM restaurant_reviews p
+    JOIN restaurants r ON r.id = p.restaurant_id WHERE p.restaurant_id = ? AND p.status = 'published' AND r.status = 'published'
+    ORDER BY p.created_at DESC, p.id LIMIT ? OFFSET ?`, id, reviewPageSize, (reviewPage - 1) * reviewPageSize);
+  return { reviews, reviewTotal: found.total, reviewPage, reviewPageSize };
+}
+
 export async function getPublishedRestaurant(db: D1Database, id: string): Promise<RestaurantDetailData> {
   type DetailRow = SummaryRow & {
     address: string; description: string | null; checkedAt: string; phone: string | null; website: string | null;
@@ -139,10 +152,9 @@ export async function getPublishedRestaurant(db: D1Database, id: string): Promis
     ${fromRestaurant} WHERE r.id = ? AND r.status = 'published'`).bind(id).first<DetailRow>();
   if (!record) throw missing();
 
-  const [days, rating, gallery, tags] = await Promise.all([
+  const [days, reviews, gallery, tags] = await Promise.all([
     getBusinessDays(db, id),
-    db.prepare("SELECT AVG(score) AS average, COUNT(*) AS count FROM restaurant_ratings WHERE restaurant_id = ? AND visible = 1")
-      .bind(id).first<RestaurantDetailData["rating"]>(),
+    getPublishedReviews(db, id),
     getPublishedPhotos(db, id),
     getRestaurantTags(db, id),
   ]);
@@ -150,7 +162,7 @@ export async function getPublishedRestaurant(db: D1Database, id: string): Promis
   return {
     ...toSummary(summary), address, description: description ?? "", checkedAt, hours: hoursText(days),
     phone: phone ?? undefined, website: website ?? undefined, openingHours, tags,
-    rating: rating ?? { average: null, count: 0 },
+    ...reviews,
     ...gallery,
   };
 }

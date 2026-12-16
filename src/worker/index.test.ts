@@ -8,6 +8,7 @@ import { BIZIA_LATITUDE, BIZIA_LONGITUDE, LATITUDE_METERS_SQUARED, LONGITUDE_MET
 const schema = readFileSync(new URL("../../schema.sql", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../migrations/0001_posting.sql", import.meta.url), "utf8");
 const detailMigration = readFileSync(new URL("../../migrations/0002_restaurant_detail.sql", import.meta.url), "utf8");
+const reviewMigration = readFileSync(new URL("../../migrations/0003_reviews.sql", import.meta.url), "utf8");
 const token = "local-test-token-for-workers-only";
 const databases: DatabaseSync[] = [];
 
@@ -17,6 +18,7 @@ function fixture() {
   sqlite.exec(schema);
   sqlite.exec(migration);
   sqlite.exec(detailMigration);
+  sqlite.exec(reviewMigration);
   function prepare(sql: string) {
     function bind(...values: SQLInputValue[]) {
       const statement = sqlite.prepare(sql);
@@ -187,15 +189,53 @@ describe("LunchMap Worker", () => {
     expect(await (await call(detail)).json()).toMatchObject({ openingHours: null, tags: [] });
   });
 
-  it("publishes anonymous ratings and serves photos only after moderation", async () => {
+  it("accepts text reviews anonymously and only exposes approved posts from published stores", async () => {
+    const { call } = fixture();
+    const endpoint = "/api/admin/restaurants";
+    const { id } = await (await call(endpoint, "POST", { ...store, status: "draft" }, true)).json();
+    const detail = `/api/restaurants/${id}`;
+    const reviews = `${detail}/reviews`;
+    const body = "おいしい定食でした。\nまた行きたいです。";
+    expect((await call(reviews, "POST", { body })).status).toBe(404);
+    expect((await call(`${endpoint}/${id}`, "PATCH", { ...store, status: "published", version: 1 }, true)).status).toBe(200);
+    expect((await call(`${detail}/ratings`, "POST", { score: 4 })).status).toBe(404);
+    for (const invalid of ["  ", "あ".repeat(1001), 5, "文\0字"]) {
+      expect((await call(reviews, "POST", { body: invalid })).status).toBe(400);
+    }
+    const posted = await call(reviews, "POST", { body: ` ${body} ` });
+    expect(posted.status).toBe(201);
+    const { id: reviewId, status } = await posted.json();
+    expect(status).toBe("pending");
+    expect(await (await call(detail)).json()).not.toHaveProperty("rating");
+    expect(await (await call(reviews)).json()).toMatchObject({ reviews: [], reviewTotal: 0 });
+    const moderation = `/api/admin/reviews/${reviewId}`;
+    expect((await call("/api/admin/reviews")).status).toBe(401);
+    expect((await call(moderation, "PATCH", { status: "published" })).status).toBe(401);
+    expect(await (await call("/api/admin/reviews?status=pending", "GET", undefined, true)).json())
+      .toMatchObject([{ id: reviewId, body, status: "pending" }]);
+    expect((await call(moderation, "PATCH", { status: "published" }, true)).status).toBe(200);
+    expect(await (await call(detail)).json()).toMatchObject({ reviews: [{ id: reviewId, body }], reviewTotal: 1 });
+    expect(await (await call(`${reviews}?page=2`)).json()).toMatchObject({ reviews: [{ id: reviewId, body }], reviewPage: 1 });
+    expect((await call(moderation, "PATCH", { status: "rejected" }, true)).status).toBe(200);
+    expect(await (await call(reviews)).json()).toMatchObject({ reviews: [], reviewTotal: 0 });
+
+    const declined = await (await call(reviews, "POST", { body })).json();
+    const declinedReview = `/api/admin/reviews/${declined.id}`;
+    expect((await call(declinedReview, "PATCH", { status: "rejected" }, true)).status).toBe(200);
+    expect((await call(declinedReview, "PATCH", { status: "published" }, true)).status).toBe(404);
+
+    const second = await (await call(reviews, "POST", { body })).json();
+    expect((await call(`/api/admin/reviews/${second.id}`, "PATCH", { status: "published" }, true)).status).toBe(200);
+    expect((await call(`${endpoint}/${id}`, "PATCH", { ...store, status: "archived", version: 2 }, true)).status).toBe(200);
+    expect((await call(reviews)).status).toBe(404);
+  });
+
+  it("serves photos only after moderation", async () => {
     const { call, objects } = fixture();
     const created = await call("/api/admin/restaurants", "POST", { ...store, status: "published" }, true);
     const { id } = await created.json();
     expect(created.status).toBe(201);
     const detail = `/api/restaurants/${id}`;
-    const rating = await call(`${detail}/ratings`, "POST", { score: 4 });
-    expect(rating.status).toBe(201);
-    expect((await call(`${detail}/ratings`, "POST", { score: 6 })).status).toBe(400);
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
     const pngWithoutPixels = Buffer.concat([png.subarray(0, 33), png.subarray(-12)]);
     const damagedPng = Buffer.from(png);
@@ -224,13 +264,19 @@ describe("LunchMap Worker", () => {
     expect(publicPhoto.headers.get("Content-Type")).toBe("image/png");
     expect(Buffer.from(await publicPhoto.arrayBuffer())).toEqual(png);
     const publicDetails = await (await call(detail)).json();
-    expect(publicDetails.rating).toEqual({ average: 4, count: 1 });
     expect(publicDetails.photos).toEqual([{ id: photoId, url: photo }]);
     expect(await (await call(`${detail}/photos?page=2`)).json()).toMatchObject({
       photos: [{ id: photoId, url: photo }], photoTotal: 1, photoPage: 1, photoPageSize: 24,
     });
     expect((await call(moderation, "PATCH", { status: "rejected" }, true)).status).toBe(200);
     expect((await call(photo)).status).toBe(404);
+    expect(objects.size).toBe(0);
+
+    const declined = await (await call(`${detail}/photos`, "POST", new Blob([png], { type: "image/png" }))).json();
+    const declinedPhoto = `/api/admin/photos/${declined.id}`;
+    expect((await call(declinedPhoto, "PATCH", { status: "rejected" }, true)).status).toBe(200);
+    expect((await call(declinedPhoto, "PATCH", { status: "published" }, true)).status).toBe(404);
+    expect((await call(`/api/photos/${declined.id}`)).status).toBe(404);
     expect(objects.size).toBe(0);
   });
 });

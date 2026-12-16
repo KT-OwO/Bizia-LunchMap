@@ -14,6 +14,7 @@ import type { RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFil
 import { walkingLimits } from "./walking";
 
 const noRestaurants: RestaurantSummary[] = [];
+const budgetLimits = [1000, 1500, 2000];
 const SEARCH_CHANGE = "lunchmap:searchchange";
 const documentScope = window.performance.timeOrigin;
 
@@ -38,11 +39,12 @@ function getServerSearch() {
 
 function paramsToFilters(params: URLSearchParams): SearchFilters {
   const minutes = Number(params.get("maxWalkMinutes"));
+  const budget = Number(params.get("maxBudget"));
   return {
     maxWalkMinutes: walkingLimits.includes(minutes) ? String(minutes) : "",
     q: params.get("q") ?? "",
     category: params.get("category") === "麺" ? "麺類" : params.get("category") ?? "",
-    maxBudget: params.get("maxBudget") ?? "",
+    maxBudget: budgetLimits.includes(budget) ? String(budget) : "",
     sort: params.get("sort") === "budget" ? "budget" : "name",
   };
 }
@@ -63,6 +65,7 @@ export function LunchMap() {
   requestParams.delete("view");
   requestParams.delete("area");
   if (!filters.maxWalkMinutes) requestParams.delete("maxWalkMinutes");
+  if (!filters.maxBudget) requestParams.delete("maxBudget");
   if (filters.sort === "name") requestParams.delete("sort");
   const results = useApi<RestaurantPage>(`/api/restaurants?${requestParams}`, { delay: filters.q ? 250 : 0 });
   const pageItems = results.data?.items ?? noRestaurants;
@@ -191,7 +194,7 @@ export function LunchMap() {
       <Dialog ref={dialogRef} className="restaurant-drawer" aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }}>
         <div className="dialog-card">
           <button type="button" className="dialog-close" aria-label="詳細を閉じる" onClick={closeRestaurant} autoFocus />
-          {detail.data ? <RestaurantDetail key={detail.data.id} item={detail.data} onRefresh={detail.reload} /> : (
+          {detail.data ? <RestaurantDetail key={detail.data.id} item={detail.data} /> : (
             <div className="dialog-error">
               <h2 id="restaurant-dialog-title">{selected?.name ?? "店舗詳細"}</h2>
               {detail.loading && <p role="status">店舗詳細を読み込んでいます…</p>}
@@ -238,7 +241,8 @@ function SearchPanel({ filters, onChange }: {
           {categories.map((category) => <option key={category}>{category}</option>)}
         </Select>
         <Select label="予算上限" id="max-budget" value={filters.maxBudget} onChange={(e) => onChange("maxBudget", e.target.value)}>
-          <option value="">指定なし</option><option value="1000">1,000円</option><option value="1400">1,400円</option><option value="1800">1,800円</option>
+          <option value="">指定なし</option>
+          {budgetLimits.map((budget) => <option key={budget} value={budget}>{budget.toLocaleString("ja-JP")}円</option>)}
         </Select>
         <Select label="並び順" id="sort" value={filters.sort} onChange={(e) => onChange("sort", e.target.value)}>
           <option value="name">店名順</option><option value="budget">予算が低い順</option>

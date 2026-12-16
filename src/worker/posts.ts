@@ -1,5 +1,6 @@
 import { apiHeaders, HttpError, invalid, json, missing, readBytes, rows, type Env } from "./http";
 import { imageType } from "./image-type";
+import { REVIEW_MAX_LENGTH } from "../features/restaurants/types";
 
 export const photoLimit = 5 * 1024 * 1024;
 
@@ -14,20 +15,22 @@ function quotaError() {
   return new HttpError(429, "posting_limit", "投稿が集中しています。少し時間をおいてお試しください。");
 }
 
-export async function postRating(env: Env, restaurantId: string, score: unknown) {
-  if (typeof score !== "number" || !Number.isInteger(score) || score < 1 || score > 5) {
-    throw invalid("評価は1〜5から選んでください。");
-  }
+export async function postReview(env: Env, restaurantId: string, value: unknown) {
+  const body = typeof value === "string" ? value.trim() : "";
+  if (!body || body.length > REVIEW_MAX_LENGTH || body.includes("\0")) throw invalid(`口コミを${REVIEW_MAX_LENGTH}文字以内で入力してください。`);
   const id = crypto.randomUUID();
-  const result = await env.my_app_db.prepare(`INSERT INTO restaurant_ratings (id, restaurant_id, score)
-    SELECT ?, id, ? FROM restaurants WHERE id = ? AND status = 'published' AND
-    (SELECT COUNT(*) FROM restaurant_ratings WHERE restaurant_id = ? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute')) < 20`)
-    .bind(id, score, restaurantId, restaurantId).run();
+  const result = await env.my_app_db.prepare(`INSERT INTO restaurant_reviews (id, restaurant_id, body)
+    SELECT ?, id, ? FROM restaurants WHERE id = ? AND status = 'published'
+      AND (SELECT COUNT(*) FROM restaurant_reviews WHERE restaurant_id = ?
+        AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')) < 20
+      AND (SELECT COUNT(*) FROM restaurant_reviews
+        WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour')) < 200`)
+    .bind(id, body, restaurantId, restaurantId).run();
   if (!result.meta.changes) {
     await requirePublished(env, restaurantId);
     throw quotaError();
   }
-  return json({ id }, 201);
+  return json({ id, status: "pending" }, 201);
 }
 
 export async function postPhoto(request: Request, env: Env, restaurantId: string) {
@@ -113,15 +116,17 @@ export async function cleanupPhotos(env: Env) {
   }
 }
 
-export function reviewRatings(env: Env, restaurantId?: string) {
+export function listReviewsForModeration(env: Env, status: string) {
+  if (status !== "pending" && status !== "published") throw invalid("口コミの状態を確認してください。");
   return rows(env.my_app_db, `SELECT p.id, p.restaurant_id AS restaurantId, r.name AS restaurantName,
-    p.score, p.visible, p.created_at AS createdAt FROM restaurant_ratings p JOIN restaurants r ON r.id = p.restaurant_id
-    WHERE (? IS NULL OR p.restaurant_id = ?) ORDER BY p.created_at DESC, p.id LIMIT 100`, restaurantId ?? null, restaurantId ?? null);
+    p.body, p.status, p.created_at AS createdAt FROM restaurant_reviews p JOIN restaurants r ON r.id = p.restaurant_id
+    WHERE p.status = ? ORDER BY p.created_at DESC, p.id LIMIT 100`, status);
 }
 
-export async function moderateRating(env: Env, id: string, visible: unknown) {
-  if (typeof visible !== "boolean") throw invalid("評価の公開状態が正しくありません。");
-  const result = await env.my_app_db.prepare("UPDATE restaurant_ratings SET visible = ? WHERE id = ?").bind(visible ? 1 : 0, id).run();
+export async function moderateReview(env: Env, id: string, status: unknown) {
+  if (status !== "published" && status !== "rejected") throw invalid("口コミの公開状態が正しくありません。");
+  const condition = status === "published" ? "status = 'pending'" : "status IN ('pending', 'published')";
+  const result = await env.my_app_db.prepare(`UPDATE restaurant_reviews SET status = ? WHERE id = ? AND ${condition}`).bind(status, id).run();
   if (!result.meta.changes) throw missing();
-  return json({ id, visible });
+  return json({ id, status });
 }

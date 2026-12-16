@@ -90,39 +90,31 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .detail-actions a { text-decoration: none; }
 .detail-footer > .field, .detail-footer > p { margin: 8px 0 0; font-size: 12px; }
 .detail-footer input { min-width: 0; width: 100%; }
-.rating-dialog:not([open]) { display: none; }
-.rating-dialog[open] { display: grid; place-items: center; visibility: visible; opacity: 1; transition: none; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; background: transparent; color: var(--kt-ink); overflow: hidden; overscroll-behavior: contain; }
-.rating-dialog::backdrop { background: #1a161466; }
-.rating-dialog-panel { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; width: min(100%, 360px); max-height: 100%; overflow: hidden; border-radius: 14px; background: var(--kt-surface); box-shadow: 0 8px 34px #1a161433; }
-.rating-dialog-content { overflow: auto; overscroll-behavior: contain; padding: 24px; }
-.rating-dialog-panel h2 { margin: 0; padding-right: 32px; font-size: var(--mds-type-heading-01); line-height: var(--line-height-01); }
-.rating-dialog-panel p { margin: 8px 0; }
-.rating-stars { border: 0; margin: 16px 0; padding: 0; min-width: 0; }
-.rating-stars legend { padding: 0; font-size: 14px; font-weight: 600; }
-.rating-stars > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-.rating-stars label { position: relative; }
-.rating-stars input, .rating-photo input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-.rating-stars span { display: grid; place-items: center; min-height: 44px; border-radius: 6px; color: var(--kt-ink-muted); font-size: 30px; line-height: 1; cursor: pointer; }
-.rating-stars span[data-filled="true"] { color: var(--kt-accent-strong); }
-.rating-stars input:focus-visible + span, .rating-photo input:focus-visible + label { outline: 3px solid var(--mds-focus); outline-offset: 2px; }
-.rating-stars label:hover span { background: var(--kt-surface-active); }
-.rating-stars:disabled span, .rating-photo input:disabled + label { cursor: default; }
-.rating-photo { position: relative; display: grid; justify-items: start; gap: 8px; }
-.rating-photo label { cursor: pointer; }
-.rating-photo small { font-size: 12px; color: var(--kt-ink-muted); }
-.rating-photo img { display: block; width: 100%; max-height: min(180px, 34dvh); object-fit: contain; background: var(--kt-background); border-radius: 8px; }
-.rating-dialog-footer { padding: 12px 24px; border-top: 1px solid var(--kt-border); text-align: center; }
-.rating-dialog-footer button { width: 100%; justify-content: center; }
-.rating-dialog-footer p:last-child { margin-bottom: 0; }
+.post-dialog:not([open]) { display: none; }
+.post-dialog[open] { display: grid; place-items: center; visibility: visible; opacity: 1; transition: none; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; background: transparent; color: var(--kt-ink); overflow: hidden; overscroll-behavior: contain; }
+.post-dialog::backdrop { background: #1a161466; }
+.post-dialog-panel { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; width: min(100%, 360px); max-height: 100%; overflow: hidden; border-radius: 14px; background: var(--kt-surface); box-shadow: 0 8px 34px #1a161433; }
+.post-dialog-content { overflow: auto; overscroll-behavior: contain; padding: 24px; }
+.post-dialog-panel h2 { margin: 0; padding-right: 32px; font-size: var(--mds-type-heading-01); line-height: var(--line-height-01); }
+.post-dialog-panel p { margin: 8px 0; }
+.post-dialog-content textarea { width: 100%; padding: 8px; font: inherit; color: var(--kt-ink); background: var(--kt-background); border: 1px solid var(--kt-border-strong); border-radius: 6px; resize: vertical; }
+.post-dialog-content small { font-size: 12px; color: var(--kt-ink-muted); }
+.post-photo { position: relative; display: grid; justify-items: start; gap: 8px; }
+.post-photo input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.post-photo input:focus-visible + label { outline: 3px solid var(--mds-focus); outline-offset: 2px; }
+.post-photo label { cursor: pointer; }
+.post-photo input:disabled + label { cursor: default; }
+.post-photo img { display: block; width: 100%; max-height: min(180px, 34dvh); object-fit: contain; background: var(--kt-background); border-radius: 8px; }
+.post-dialog-footer { padding: 12px 24px; border-top: 1px solid var(--kt-border); text-align: center; }
+.post-dialog-footer button { width: 100%; justify-content: center; }
+.post-dialog-footer p:last-child { margin-bottom: 0; }
 .community-section { margin-top: 21px; padding-top: 16px; border-top: 1px solid var(--kt-border); }
-.community-section h3 { margin: 0; font-size: 17px; }
-.community-section p, .food-photo-gallery p { margin: 8px 0; font-size: 13px; }
-.restaurant-rating { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.restaurant-rating-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.rating-average-stars { display: inline-flex; gap: 2px; color: var(--kt-ink-muted); font-size: 20px; line-height: 1; }
-.rating-average-star { position: relative; }
-.rating-average-star > span { position: absolute; inset: 0; color: var(--kt-accent-strong); }
-.food-photo-gallery { margin-top: 16px; }
+.community-section p { margin: 8px 0; font-size: 13px; }
+.community-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.community-menu { display: flex; gap: 4px; }
+.review-list { margin: 8px 0; padding: 0; list-style: none; }
+.review-list li + li { border-top: 1px solid var(--kt-border); }
+.review-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .food-photo-grid, .admin-photo-grid { display: grid; gap: 9px; margin: 10px 0; padding: 0; list-style: none; }
 .food-photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .admin-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
