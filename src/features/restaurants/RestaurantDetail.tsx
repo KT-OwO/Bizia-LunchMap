@@ -1,7 +1,8 @@
-import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { api, jsonOptions, useApi } from "./api";
+import { DetailHeader } from "./DetailHeader";
 import { REVIEW_MAX_LENGTH, type PhotoGallery, type RestaurantDetailData, type ReviewPage } from "./types";
 
 type PostMode = "review" | "photo";
@@ -14,8 +15,8 @@ export function RestaurantDetail({ item }: { item: RestaurantDetailData }) {
 
   return (
     <>
-      <div className="dialog-scroll">
-        <div className="dialog-hero">{item.category && <p>ジャンル：{item.category}</p>}</div>
+      <DetailHeader item={item} />
+      <DetailScroll>
         <div className="dialog-content">
           <h2 id="restaurant-dialog-title">{item.name}</h2>
           {item.tags.length > 0 && <ul className="restaurant-detail-tags" aria-label="小分類タグ">
@@ -46,10 +47,45 @@ export function RestaurantDetail({ item }: { item: RestaurantDetailData }) {
               : <RestaurantReviews item={item} page={reviewPage} setPage={setReviewPage} />}
           </div>
         </div>
-      </div>
+      </DetailScroll>
       <DetailActions item={item} />
       {postMode && <PostDialog item={item} mode={postMode} onClose={() => setPostMode(undefined)} />}
     </>
+  );
+}
+
+function DetailScroll({ children }: { children: ReactNode }) {
+  const mouse = useRef<{ x: number; y: number; scrollTop: number } | null>(null);
+
+  function stopDrag() {
+    mouse.current = null;
+  }
+
+  return (
+    <div className="dialog-scroll" id="restaurant-detail-content"
+      onPointerDown={(event) => {
+        if (event.pointerType !== "mouse" || event.button !== 0 || event.shiftKey) return;
+        if (event.target === event.currentTarget || (event.target as Element).closest("a, button, input, textarea, select")) return;
+        mouse.current = { x: event.clientX, y: event.clientY, scrollTop: event.currentTarget.scrollTop };
+      }}
+      onPointerMove={(event) => {
+        const start = mouse.current;
+        if (!start || event.pointerType !== "mouse" || !(event.buttons & 1)) return;
+        const panel = event.currentTarget;
+        const dy = event.clientY - start.y;
+        if (!panel.hasPointerCapture(event.pointerId)) {
+          // Leave horizontal drags to the browser for selecting text.
+          const dx = event.clientX - start.x;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 5) return;
+          if (Math.abs(dx) > Math.abs(dy)) return stopDrag();
+          panel.setPointerCapture(event.pointerId);
+        }
+        window.getSelection()?.removeAllRanges();
+        panel.scrollTop = start.scrollTop - dy;
+      }}
+      onPointerUp={stopDrag} onPointerCancel={stopDrag} onPointerLeave={stopDrag} onLostPointerCapture={stopDrag}>
+      {children}
+    </div>
   );
 }
 

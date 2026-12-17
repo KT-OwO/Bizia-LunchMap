@@ -9,4 +9,4 @@ coverage/
 .env*
 npm-debug.log*
 *.tsbuildinfo
-.codex
+start.bat

@@ -3,12 +3,15 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "./index";
 import type { Env } from "./http";
+import { categories } from "../features/restaurants/categories";
 import { BIZIA_LATITUDE, BIZIA_LONGITUDE, LATITUDE_METERS_SQUARED, LONGITUDE_METERS_SQUARED } from "../features/restaurants/walking";
 
 const schema = readFileSync(new URL("../../schema.sql", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../migrations/0001_posting.sql", import.meta.url), "utf8");
 const detailMigration = readFileSync(new URL("../../migrations/0002_restaurant_detail.sql", import.meta.url), "utf8");
 const reviewMigration = readFileSync(new URL("../../migrations/0003_reviews.sql", import.meta.url), "utf8");
+const categoryMigration = readFileSync(new URL("../../migrations/0004_restaurant_categories.sql", import.meta.url), "utf8");
+const categoryOrderMigration = readFileSync(new URL("../../migrations/0005_category_order.sql", import.meta.url), "utf8");
 const token = "local-test-token-for-workers-only";
 const databases: DatabaseSync[] = [];
 
@@ -19,6 +22,8 @@ function fixture() {
   sqlite.exec(migration);
   sqlite.exec(detailMigration);
   sqlite.exec(reviewMigration);
+  sqlite.exec(categoryMigration);
+  sqlite.exec(categoryOrderMigration);
   function prepare(sql: string) {
     function bind(...values: SQLInputValue[]) {
       const statement = sqlite.prepare(sql);
@@ -77,6 +82,22 @@ const store = {
 };
 
 describe("LunchMap Worker", () => {
+  it("keeps the search and admin categories in sync and filters by the new genres", async () => {
+    const { call } = fixture();
+    const catalog = await (await call("/api/categories")).json();
+    expect(catalog.map(({ name }: { name: string }) => name)).toEqual(categories);
+    expect(categories.at(-1)).toBe("カフェ");
+    expect(categories).not.toContain("多国籍");
+    for (const [id, name] of [["chinese", "中華"], ["curry", "カレー"]]) {
+      const input = { ...store, name, categoryIds: [id], status: "published" };
+      expect((await call("/api/admin/restaurants", "POST", input, true)).status).toBe(201);
+    }
+    for (const category of ["中華", "カレー"]) {
+      const result = await call(`/api/restaurants?${new URLSearchParams({ category })}`);
+      expect(await result.json()).toMatchObject({ total: 1, items: [{ category }] });
+    }
+  });
+
   it("derives walking minutes from coordinates, including when publishing without an area", async () => {
     const { call } = fixture();
     const endpoint = "/api/admin/restaurants";
@@ -230,6 +251,26 @@ describe("LunchMap Worker", () => {
     expect((await call(reviews)).status).toBe(404);
   });
 
+  it("uses the earliest published photo for the header even beyond the first gallery page", async () => {
+    const { call, env } = fixture();
+    const created = await call("/api/admin/restaurants", "POST", { ...store, status: "published" }, true);
+    const { id } = await created.json();
+    const detail = `/api/restaurants/${id}`;
+    const insert = env.my_app_db.prepare(`INSERT INTO restaurant_photo_posts
+      (id, restaurant_id, object_key, content_type, size_bytes, status, created_at)
+      VALUES (?, ?, ?, 'image/png', 100, ?, ?)`);
+    for (let i = 0; i <= 25; i++) {
+      const photoId = `photo-${i}`;
+      await insert.bind(photoId, id, photoId, i === 0 ? "pending" : "published", new Date(i * 1000).toISOString()).run();
+    }
+    const data = await (await call(detail)).json();
+    expect(data.photos).toHaveLength(24);
+    expect(data.photos[0].id).toBe("photo-25");
+    expect(data.heroPhotoUrl).toBe("/api/photos/photo-1");
+    await env.my_app_db.prepare("UPDATE restaurant_photo_posts SET status = 'rejected' WHERE id = 'photo-1'").run();
+    expect((await (await call(detail)).json()).heroPhotoUrl).toBe("/api/photos/photo-2");
+  });
+
   it("serves photos only after moderation", async () => {
     const { call, objects } = fixture();
     const created = await call("/api/admin/restaurants", "POST", { ...store, status: "published" }, true);
@@ -256,6 +297,7 @@ describe("LunchMap Worker", () => {
     const photo = `/api/photos/${photoId}`;
     const moderation = `/api/admin/photos/${photoId}`;
     expect((await call(photo)).status).toBe(404);
+    expect((await (await call(detail)).json()).heroPhotoUrl).toBeNull();
     expect((await call(moderation)).status).toBe(401);
     expect((await call(moderation, "GET", undefined, true)).status).toBe(200);
     expect((await call(moderation, "PATCH", { status: "published" }, true)).status).toBe(200);
@@ -264,12 +306,14 @@ describe("LunchMap Worker", () => {
     expect(publicPhoto.headers.get("Content-Type")).toBe("image/png");
     expect(Buffer.from(await publicPhoto.arrayBuffer())).toEqual(png);
     const publicDetails = await (await call(detail)).json();
+    expect(publicDetails.heroPhotoUrl).toBe(photo);
     expect(publicDetails.photos).toEqual([{ id: photoId, url: photo }]);
     expect(await (await call(`${detail}/photos?page=2`)).json()).toMatchObject({
       photos: [{ id: photoId, url: photo }], photoTotal: 1, photoPage: 1, photoPageSize: 24,
     });
     expect((await call(moderation, "PATCH", { status: "rejected" }, true)).status).toBe(200);
     expect((await call(photo)).status).toBe(404);
+    expect((await (await call(detail)).json()).heroPhotoUrl).toBeNull();
     expect(objects.size).toBe(0);
 
     const declined = await (await call(`${detail}/photos`, "POST", new Blob([png], { type: "image/png" }))).json();

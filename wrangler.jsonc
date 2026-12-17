@@ -3,6 +3,7 @@
 	"name": "bizia-lunch-map",
 	"compatibility_date": "2026-11-27",
 	"main": "src/worker/index.ts",
+	"keep_vars": true,
 	"assets": {
 		"not_found_handling": "single-page-application",
 		"run_worker_first": ["/api", "/api/*"]

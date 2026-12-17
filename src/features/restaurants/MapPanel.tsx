@@ -89,7 +89,7 @@ export function MapPanel({ items, selected, dialogRef, onOpen }: {
     landmark.className = "bizia-map-marker";
     landmark.alt = "BIZIA KOKURA（小倉北区魚町3丁目5-5）";
     landmark.src = biziaIconUrl;
-    const landmarkMarker = new Marker({ element: landmark, anchor: "bottom" })
+    const landmarkMarker = new Marker({ element: landmark, anchor: "center" })
       .setLngLat(biziaLocation)
       .addTo(instance);
 
@@ -164,7 +164,6 @@ export function MapPanel({ items, selected, dialogRef, onOpen }: {
   return (
     <section className="map-panel" aria-label="北九州市小倉北区の地図">
       <div className="map-panel__canvas" ref={container} />
-      <div className="map-panel__legend"><span aria-hidden="true" /> 掲載店舗</div>
       <div className="map-panel__credits">
         <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
         <details className="map-panel__info">

@@ -28,6 +28,7 @@ export type ReviewPage = { reviews: PublishedReview[]; reviewTotal: number; revi
 export type RestaurantDetailData = Restaurant & {
   walkingMinutes: number;
   openingHours: string | null;
+  heroPhotoUrl: string | null;
   tags: string[];
 } & PhotoGallery & ReviewPage;
 

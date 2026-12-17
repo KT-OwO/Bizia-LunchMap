@@ -113,6 +113,10 @@ export function hoursText(days: BusinessDay[]) {
   }).join("\n");
 }
 
+function photoUrl(id: string) {
+  return `/api/photos/${id}`;
+}
+
 export async function getPublishedPhotos(db: D1Database, id: string, requestedPage = 1): Promise<PhotoGallery> {
   const photoPageSize = 24;
   const found = await db.prepare(`SELECT (SELECT COUNT(*) FROM restaurant_photo_posts
@@ -124,7 +128,7 @@ export async function getPublishedPhotos(db: D1Database, id: string, requestedPa
     WHERE p.restaurant_id = ? AND p.status = 'published' AND r.status = 'published'
     ORDER BY p.created_at DESC, p.id LIMIT ? OFFSET ?`, id, photoPageSize, (photoPage - 1) * photoPageSize);
   return {
-    photos: photoRows.map(({ id: photoId }) => ({ id: photoId, url: `/api/photos/${photoId}` })),
+    photos: photoRows.map(({ id: photoId }) => ({ id: photoId, url: photoUrl(photoId) })),
     photoTotal: found.total, photoPage, photoPageSize,
   };
 }
@@ -145,10 +149,12 @@ export async function getPublishedReviews(db: D1Database, id: string, requestedP
 export async function getPublishedRestaurant(db: D1Database, id: string): Promise<RestaurantDetailData> {
   type DetailRow = SummaryRow & {
     address: string; description: string | null; checkedAt: string; phone: string | null; website: string | null;
-    openingHours: string | null;
+    openingHours: string | null; heroPhotoId: string | null;
   };
   const record = await db.prepare(`SELECT ${summaryFields}, r.address, r.description, r.phone, r.website_url AS website,
-    r.checked_at AS checkedAt, r.opening_hours AS openingHours
+    r.checked_at AS checkedAt, r.opening_hours AS openingHours,
+    (SELECT p.id FROM restaurant_photo_posts p WHERE p.restaurant_id = r.id AND p.status = 'published'
+      ORDER BY p.created_at ASC, p.id LIMIT 1) AS heroPhotoId
     ${fromRestaurant} WHERE r.id = ? AND r.status = 'published'`).bind(id).first<DetailRow>();
   if (!record) throw missing();
 
@@ -158,10 +164,11 @@ export async function getPublishedRestaurant(db: D1Database, id: string): Promis
     getPublishedPhotos(db, id),
     getRestaurantTags(db, id),
   ]);
-  const { address, description, checkedAt, phone, website, openingHours, ...summary } = record;
+  const { address, description, checkedAt, phone, website, openingHours, heroPhotoId, ...summary } = record;
   return {
     ...toSummary(summary), address, description: description ?? "", checkedAt, hours: hoursText(days),
     phone: phone ?? undefined, website: website ?? undefined, openingHours, tags,
+    heroPhotoUrl: heroPhotoId ? photoUrl(heroPhotoId) : null,
     ...reviews,
     ...gallery,
   };
