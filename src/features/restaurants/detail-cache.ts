@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
+import { readSnapshot, writeSnapshot } from "./detail-storage";
 import { DETAIL_CACHE_SECONDS, type DetailPage, type RestaurantInfo, type RestaurantPosts } from "./types";
 
 const lifetime = DETAIL_CACHE_SECONDS * 1000;
@@ -9,6 +10,8 @@ export class DetailCache<T extends { id: string }> {
   private entries = new Map<string, Entry<T>>();
   private requests = new Map<string, Promise<void>>();
   private listeners = new Set<() => void>();
+  private restoration?: Promise<void>;
+  private catalogExpires = 0;
   private path: string;
 
   constructor(path: string) {
@@ -34,9 +37,19 @@ export class DetailCache<T extends { id: string }> {
     this.listeners.forEach((notify) => notify());
   }
 
-  // A selected restaurant can bypass the background cursor, including on a shared link.
-  load(id: string) {
-    if (this.get(id)) return Promise.resolve();
+  private restore() {
+    this.restoration ??= readSnapshot<T>(this.path).then((saved) => {
+      if (!saved) return;
+      this.catalogExpires = saved.expires;
+      this.add(saved.items, saved.expires);
+    }).catch(() => { /* Storage may be unavailable. The memory cache still works. */ });
+    return this.restoration;
+  }
+
+  // Shared links wait only for local storage, never for the background network requests.
+  async load(id: string) {
+    await this.restore();
+    if (this.get(id)) return;
     const pending = this.requests.get(id);
     if (pending) return pending;
     const request = api<DetailPage<T>>(`${this.path}?id=${encodeURIComponent(id)}`, { priority: "high" })
@@ -47,18 +60,8 @@ export class DetailCache<T extends { id: string }> {
   }
 
   async prefetch(priority: RequestPriority) {
-    const key = `lunchmap:v1:${this.path}`;
-    try {
-      const saved = sessionStorage.getItem(key);
-      if (saved) {
-        const { expires, items } = JSON.parse(saved);
-        if (expires > Date.now() && Array.isArray(items)) {
-          this.add(items, expires);
-          return items as T[];
-        }
-        sessionStorage.removeItem(key);
-      }
-    } catch { /* Storage may be unavailable. The memory cache still works. */ }
+    await this.restore();
+    if (this.catalogExpires > Date.now()) return Array.from(this.entries.values(), ({ item }) => item);
 
     const expires = Date.now() + lifetime;
     const items: T[] = [];
@@ -70,9 +73,10 @@ export class DetailCache<T extends { id: string }> {
       items.push(...page.items);
       after = page.next;
     } while (after);
+    this.catalogExpires = expires;
     try {
-      sessionStorage.setItem(key, JSON.stringify({ expires, items }));
-    } catch { /* Large catalogs may exceed the tab's storage quota. */ }
+      await writeSnapshot(this.path, { expires, items });
+    } catch { /* Keep using memory if the browser cannot persist the catalog. */ }
     return items;
   }
 }
@@ -99,7 +103,7 @@ export function useCachedDetail<T extends { id: string }>(cache: DetailCache<T>,
   } };
 }
 
-async function warmPhotos(urls: Set<string>) {
+async function warmHeaderPhotos(urls: Set<string>) {
   for (const url of urls) {
     await new Promise<void>((resolve) => {
       const image = new Image();
@@ -120,10 +124,7 @@ export function prefetchRestaurants() {
     for (const restaurant of restaurants) {
       if (restaurant.heroPhotoUrl) urls.add(restaurant.heroPhotoUrl);
     }
-    const galleries = await posts.prefetch("low").catch(() => []);
-    for (const gallery of galleries) {
-      for (const photo of gallery.photos) urls.add(photo.url);
-    }
-    await warmPhotos(urls);
+    // Gallery images are fetched by the modal's lazy <img> elements only.
+    await Promise.all([posts.prefetch("low").catch(() => []), warmHeaderPhotos(urls)]);
   });
 }

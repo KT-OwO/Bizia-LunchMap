@@ -1,15 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { DetailCache, details, posts, prefetchRestaurants } from "./detail-cache";
+import * as storage from "./detail-storage";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-it("prefetches every detail page before lower priority posts and deduplicated images", async () => {
+it("prefetches all details and post data but downloads only header images", async () => {
   const fetch = vi.fn()
     .mockResolvedValueOnce(Response.json({ items: [{ id: "a", heroPhotoUrl: "/hero" }], next: "a" }))
-    .mockResolvedValueOnce(Response.json({ items: [{ id: "b" }], next: null }))
+    .mockResolvedValueOnce(Response.json({ items: [{ id: "b", heroPhotoUrl: "/second" }], next: null }))
     .mockResolvedValueOnce(Response.json({ items: [{ id: "a", photos: [{ url: "/hero" }] }], next: "a" }))
     .mockResolvedValueOnce(Response.json({ items: [{ id: "b", photos: [{ url: "/other" }], reviews: [] }], next: null }));
   vi.stubGlobal("fetch", fetch);
@@ -24,7 +26,8 @@ it("prefetches every detail page before lower priority posts and deduplicated im
   });
   prefetchRestaurants();
   prefetchRestaurants();
-  await vi.waitFor(() => expect(images).toEqual(["low /hero", "low /other"]));
+  await vi.waitFor(() => expect(posts.get("b")?.photos).toEqual([{ url: "/other" }]));
+  expect(images).toEqual(["low /hero", "low /second"]);
   expect(details.get("b")?.id).toBe("b");
   expect(posts.get("b")?.reviews).toEqual([]);
   await details.load("a");
@@ -37,20 +40,19 @@ it("prefetches every detail page before lower priority posts and deduplicated im
   ]);
 });
 
-it("reuses a tab's cache without extending its 24-hour lifetime", async () => {
+it("restores shared links and background data from the same snapshot without extending its 24-hour lifetime", async () => {
   vi.useFakeTimers();
-  const storage = new Map<string, string>();
-  vi.stubGlobal("sessionStorage", {
-    getItem: (key: string) => storage.get(key),
-    setItem: (key: string, value: string) => storage.set(key, value),
-    removeItem: (key: string) => storage.delete(key),
-  });
+  const read = vi.spyOn(storage, "readSnapshot").mockResolvedValue(undefined);
+  const write = vi.spyOn(storage, "writeSnapshot").mockResolvedValue(undefined);
   const fetch = vi.fn(async () => Response.json({ items: [{ id: "a" }], next: null }));
   vi.stubGlobal("fetch", fetch);
   await new DetailCache("/details").prefetch("auto");
+  expect(write).toHaveBeenCalledWith("/details", { expires: Date.now() + 86_400_000, items: [{ id: "a" }] });
+  read.mockResolvedValue(write.mock.calls[0][1]);
   vi.advanceTimersByTime(24 * 60 * 60 * 1000 - 1);
   const cache = new DetailCache("/details");
-  await cache.prefetch("auto");
+  await Promise.all([cache.load("a"), cache.prefetch("auto")]);
+  expect(read).toHaveBeenCalledTimes(2);
   expect(cache.get("a")).toEqual({ id: "a" });
   expect(fetch).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(1);
@@ -58,6 +60,18 @@ it("reuses a tab's cache without extending its 24-hour lifetime", async () => {
   await Promise.all([cache.load("a"), cache.load("a")]);
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(fetch).toHaveBeenLastCalledWith("/details?id=a", { priority: "high" });
+});
+
+it("keeps serving the in-memory cache if IndexedDB is blocked", async () => {
+  vi.spyOn(storage, "readSnapshot").mockRejectedValue(new Error("blocked"));
+  vi.spyOn(storage, "writeSnapshot").mockRejectedValue(new Error("quota"));
+  const fetch = vi.fn(async () => Response.json({ items: [{ id: "b" }], next: null }));
+  vi.stubGlobal("fetch", fetch);
+  const cache = new DetailCache("/posts");
+  await cache.prefetch("low");
+  await cache.load("b");
+  expect(cache.get("b")).toEqual({ id: "b" });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("can open an individual restaurant when background loading failed", async () => {
