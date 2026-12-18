@@ -66,7 +66,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .restaurant-drawer:not([open]) { display: none; }
 .restaurant-drawer[open] { display: flex; flex-direction: column; z-index: 2; visibility: visible; opacity: 1; transition: none; inset: auto 14px var(--map-credits-space) auto; width: var(--restaurant-drawer-width); height: var(--drawer-height); max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 14px; background: var(--kt-surface); color: var(--kt-ink); overflow: hidden; box-shadow: 0 8px 34px #1a161433; }
-.dialog-card { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.dialog-card { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; min-height: 0; }
 .dialog-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .dialog-hero { position: relative; flex: none; min-height: clamp(64px, 18dvh, 132px); padding: 16px 62px 16px 18px; background: linear-gradient(135deg, var(--kt-accent), var(--kt-accent-strong)); color: var(--kt-on-accent); touch-action: none; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
 .dialog-hero::after { content: ""; position: absolute; top: 6px; left: 50%; transform: translateX(-50%); width: 40px; height: 4px; border-radius: 2px; background: #fffd; box-shadow: 0 1px 3px #0005; }
@@ -154,13 +154,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .brand { gap: 8px; }
   .brand__mark { flex-basis: 32px; height: 32px; border-radius: 8px; }
   .view-switch { flex: none; display: flex; gap: 4px; }
+  .view-switch .mds--btn { align-items: center; justify-content: center; gap: 4px; padding-inline: 8px; }
+  .view-switch svg { flex: none; width: 16px; height: 16px; }
   .map-workspace[data-view="map"] .sidebar-content, .map-workspace[data-view="list"] .map-panel { display: none; }
   .map-panel { flex: 1; }
   .restaurant-drawer[open] { inset: auto 0 0; width: 100%; border-radius: 14px 14px 0 0; }
   [data-detail-open] .map-panel__credits { display: none; }
-  .dialog-hero { min-height: 64px; }
   .dialog-content, .dialog-error { padding: var(--spacing-05); }
   .dialog-error { padding-right: 60px; }
+}
+
+@media (max-width: 359px) {
+  .site-header, .brand { gap: 6px; }
+  .view-switch .mds--btn { padding-inline: 4px; }
 }
 
 @media (max-width: 500px) {

@@ -17,6 +17,12 @@ const noRestaurants: RestaurantSummary[] = [];
 const budgetLimits = [1000, 1500, 2000];
 const SEARCH_CHANGE = "lunchmap:searchchange";
 const documentScope = window.performance.timeOrigin;
+const mobileLayout = window.matchMedia("(max-width: 720px)");
+
+function subscribeToLayout(onChange: () => void) {
+  mobileLayout.addEventListener("change", onChange);
+  return () => mobileLayout.removeEventListener("change", onChange);
+}
 
 function subscribeToSearch(onChange: () => void) {
   window.addEventListener("popstate", onChange);
@@ -50,6 +56,7 @@ function paramsToFilters(params: URLSearchParams): SearchFilters {
 }
 
 export function LunchMap() {
+  const isMobile = useSyncExternalStore(subscribeToLayout, () => mobileLayout.matches);
   const search = useSyncExternalStore(subscribeToSearch, getSearch, getServerSearch);
   const searchParams = useMemo(() => new URLSearchParams(search), [search]);
   const browsingSearch = useMemo(() => {
@@ -155,8 +162,19 @@ export function LunchMap() {
               </a>
             </h1>
             <div className="view-switch" role="group" aria-label="表示切り替え">
-              <Button type="button" size="s" variant={view === "map" ? "secondary" : "ghost"} aria-pressed={view === "map"} onClick={() => navigate({ view: null }, "replace")}>地図</Button>
-              <Button type="button" size="s" variant={view === "list" ? "secondary" : "ghost"} aria-pressed={view === "list"} onClick={() => navigate({ view: "list" }, "replace")}>一覧</Button>
+              <Button type="button" size="s" variant={view === "map" ? "secondary" : "ghost"} aria-pressed={view === "map"} onClick={() => navigate({ view: null }, "replace")}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                  <path fill="none" d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15" />
+                </svg>
+                地図
+              </Button>
+              <Button type="button" size="s" variant={view === "list" ? "secondary" : "ghost"} aria-pressed={view === "list"} onClick={() => navigate({ view: "list" }, "replace")}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <circle fill="none" cx="10.5" cy="10.5" r="7.5" />
+                  <path d="m16 16 5 5" />
+                </svg>
+                検索
+              </Button>
             </div>
           </header>
 
@@ -188,7 +206,8 @@ export function LunchMap() {
             </section>
           </div>
         </div>
-        <MapPanel items={pageItems} selected={selected} dialogRef={dialogRef} onOpen={openRestaurant} />
+        <MapPanel items={pageItems} selected={selected} dialogRef={dialogRef} onOpen={openRestaurant}
+          inert={isMobile && !!selectedId} />
       </main>
 
       <Dialog ref={dialogRef} className="restaurant-drawer" aria-labelledby="restaurant-dialog-title" onCancel={(event) => { event.preventDefault(); closeRestaurant(); }}>

@@ -39,11 +39,12 @@ function detailOffset(map: HTMLElement, drawer: HTMLDialogElement | null): [numb
   return [-Math.max(0, mapRect.right - detailRect.left) / 2, 0];
 }
 
-export function MapPanel({ items, selected, dialogRef, onOpen }: {
+export function MapPanel({ items, selected, dialogRef, onOpen, inert }: {
   items: RestaurantSummary[];
   selected: RestaurantSummary | undefined;
   dialogRef: RefObject<HTMLDialogElement | null>;
   onOpen: (item: RestaurantSummary, trigger: HTMLElement) => void;
+  inert: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<Map | null>(null);
@@ -162,7 +163,7 @@ export function MapPanel({ items, selected, dialogRef, onOpen }: {
   }, [selectedId, selectedLatitude, selectedLongitude, dialogRef]);
 
   return (
-    <section className="map-panel" aria-label="北九州市小倉北区の地図">
+    <section className="map-panel" aria-label="北九州市小倉北区の地図" inert={inert}>
       <div className="map-panel__canvas" ref={container} />
       <div className="map-panel__credits">
         <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
