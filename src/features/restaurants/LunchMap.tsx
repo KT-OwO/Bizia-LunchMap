@@ -46,12 +46,13 @@ function getServerSearch() {
 function paramsToFilters(params: URLSearchParams): SearchFilters {
   const minutes = Number(params.get("maxWalkMinutes"));
   const budget = Number(params.get("maxBudget"));
+  const sort = params.get("sort");
   return {
     maxWalkMinutes: walkingLimits.includes(minutes) ? String(minutes) : "",
     q: params.get("q") ?? "",
     category: params.get("category") === "麺" ? "麺類" : params.get("category") ?? "",
     maxBudget: budgetLimits.includes(budget) ? String(budget) : "",
-    sort: params.get("sort") === "budget" ? "budget" : "name",
+    sort: sort === "budget" || sort === "distance" ? sort : "name",
   };
 }
 
@@ -252,8 +253,8 @@ function SearchPanel({ filters, onChange }: {
         }} />
       <div className="filter-fields">
         <Select label="BIZIAから徒歩（目安）" id="max-walk-minutes" value={filters.maxWalkMinutes} onChange={(e) => onChange("maxWalkMinutes", e.target.value)}>
-          {walkingLimits.map((minutes) => <option key={minutes} value={minutes}>{minutes}分以内</option>)}
           <option value="">指定なし</option>
+          {walkingLimits.map((minutes) => <option key={minutes} value={minutes}>{minutes}分以内</option>)}
         </Select>
         <Select label="ジャンル" id="category" value={filters.category} onChange={(e) => onChange("category", e.target.value)}>
           <option value="">すべて</option>
@@ -264,7 +265,9 @@ function SearchPanel({ filters, onChange }: {
           {budgetLimits.map((budget) => <option key={budget} value={budget}>{budget.toLocaleString("ja-JP")}円</option>)}
         </Select>
         <Select label="並び順" id="sort" value={filters.sort} onChange={(e) => onChange("sort", e.target.value)}>
-          <option value="name">店名順</option><option value="budget">予算が低い順</option>
+          <option value="name">店名順</option>
+          <option value="budget">予算が低い順</option>
+          <option value="distance">距離が近い順</option>
         </Select>
       </div>
     </div>

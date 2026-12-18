@@ -131,6 +131,21 @@ describe("LunchMap Worker", () => {
     expect(unlimited.items).toContainEqual(expect.objectContaining({ walkingMinutes: 31 }));
   });
 
+  it("sorts by distance from BIZIA before pagination and walking-minute rounding", async () => {
+    const { call } = fixture();
+    for (const [name, meters] of [["A", 100], ["B", 70], ["C", 20], ["D", 20]] as const) {
+      const longitude = BIZIA_LONGITUDE + meters / Math.sqrt(LONGITUDE_METERS_SQUARED);
+      const input = { ...store, name, longitude, status: "published" };
+      expect((await call("/api/admin/restaurants", "POST", input, true)).status).toBe(201);
+    }
+    const path = "/api/restaurants?sort=distance";
+    expect(await (await call(path)).json()).toMatchObject({
+      total: 4, items: [{ name: "C" }, { name: "D" }, { name: "B" }, { name: "A" }],
+    });
+    expect(await (await call(`${path}&maxWalkMinutes=1&category=noodles&pageSize=2&page=2`)).json())
+      .toMatchObject({ total: 3, page: 2, items: [{ name: "B", walkingMinutes: 1 }] });
+  });
+
   it("looks up address coordinates only for admins and returns matches within Kokurakita", async () => {
     const { call } = fixture();
     const endpoint = "/api/admin/address-lookup";

@@ -11,6 +11,10 @@ const summaryFields = `r.id, r.name, a.name AS area, r.latitude, r.longitude,
   COALESCE((SELECT group_concat(c.name, ' / ') FROM restaurant_categories rc
     JOIN categories c ON c.id = rc.category_id WHERE rc.restaurant_id = r.id), '') AS category`;
 const fromRestaurant = "FROM restaurants r JOIN areas a ON a.id = r.area_id";
+const distanceSquaredSql = `((r.latitude - ?) * (r.latitude - ?) * ?
+  + (r.longitude - ?) * (r.longitude - ?) * ?)`;
+const distanceValues = [BIZIA_LATITUDE, BIZIA_LATITUDE, LATITUDE_METERS_SQUARED,
+  BIZIA_LONGITUDE, BIZIA_LONGITUDE, LONGITUDE_METERS_SQUARED];
 
 function toSummary({ latitude, longitude, ...item }: SummaryRow): RestaurantSummary {
   return { ...item, location: [latitude, longitude], walkingMinutes: walkingMinutes(latitude, longitude) };
@@ -40,11 +44,8 @@ export async function searchPublished(db: D1Database, params: URLSearchParams): 
   if (maxWalkMinutes !== null) {
     const minutes = Number(maxWalkMinutes);
     if (!Number.isSafeInteger(minutes) || minutes < 1) throw invalid("徒歩分数の上限を正しく指定してください。");
-    conditions.push(`((r.latitude - ?) * (r.latitude - ?) * ?
-      + (r.longitude - ?) * (r.longitude - ?) * ?) <= ?`);
-    values.push(BIZIA_LATITUDE, BIZIA_LATITUDE, LATITUDE_METERS_SQUARED,
-      BIZIA_LONGITUDE, BIZIA_LONGITUDE, LONGITUDE_METERS_SQUARED,
-      (minutes * WALK_METERS_PER_MINUTE) ** 2);
+    conditions.push(`${distanceSquaredSql} <= ?`);
+    values.push(...distanceValues, (minutes * WALK_METERS_PER_MINUTE) ** 2);
   }
   if (area) {
     conditions.push("(a.id = ? OR a.name = ?)");
@@ -78,10 +79,16 @@ export async function searchPublished(db: D1Database, params: URLSearchParams): 
     values.push(west, east, south, north);
   }
 
-  const order = params.get("sort") === "budget" ? "r.lunch_budget_max IS NULL, r.lunch_budget_max, r.name, r.id" : "r.name, r.id";
   const where = `WHERE ${conditions.join(" AND ")}`;
   const total = (await db.prepare(`SELECT COUNT(*) AS total ${fromRestaurant} ${where}`).bind(...values).first<{ total: number }>())?.total ?? 0;
   const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / pageSize)));
+  const sort = params.get("sort");
+  let order = "r.name, r.id";
+  if (sort === "budget") order = `r.lunch_budget_max IS NULL, r.lunch_budget_max, ${order}`;
+  if (sort === "distance") {
+    order = `${distanceSquaredSql}, ${order}`;
+    values.push(...distanceValues);
+  }
   const items = await rows<SummaryRow>(db, `SELECT ${summaryFields} ${fromRestaurant} ${where}
     ORDER BY ${order} LIMIT ? OFFSET ?`, ...values, pageSize, (page - 1) * pageSize);
   return { items: items.map(toSummary), total, page, pageSize };

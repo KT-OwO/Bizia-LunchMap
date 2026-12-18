@@ -1,5 +1,5 @@
 import type { Restaurant, SearchFilters } from "./types";
-import { walkingMinutes } from "./walking";
+import { distanceSquared, walkingMinutes } from "./walking";
 
 export function searchRestaurants(items: Restaurant[], filters: SearchFilters) {
   const maxBudget = filters.maxBudget ? Number(filters.maxBudget) : null;
@@ -12,7 +12,14 @@ export function searchRestaurants(items: Restaurant[], filters: SearchFilters) {
     if (maxBudget !== null && (item.budgetMax === null || item.budgetMax > maxBudget)) return false;
     return true;
   });
-  return filtered.sort((a, b) => filters.sort === "budget" ? (a.budgetMax ?? Infinity) - (b.budgetMax ?? Infinity) : a.name.localeCompare(b.name, "ja"));
+  return filtered.sort((a, b) => {
+    if (filters.sort === "budget") return (a.budgetMax ?? Infinity) - (b.budgetMax ?? Infinity);
+    if (filters.sort === "distance") {
+      const difference = distanceSquared(...a.location) - distanceSquared(...b.location);
+      if (difference) return difference;
+    }
+    return a.name.localeCompare(b.name, "ja") || a.id.localeCompare(b.id);
+  });
 }
 
 export function budgetLabel(item: Pick<Restaurant, "budgetMin" | "budgetMax">) {
