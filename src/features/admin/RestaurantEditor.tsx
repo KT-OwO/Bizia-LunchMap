@@ -94,7 +94,7 @@ export function RestaurantEditor({ item, categories, token }: { item?: AdminRest
 
   return (
     <section className="admin-section">
-      <h2>{saved ? "店舗を編集" : "店舗を登録"}</h2>
+      <h2>{item ? "店舗を編集" : "店舗を登録"}</h2>
       <form className="admin-form" onSubmit={submit}>
         {input("name", "店名", { maxLength: 120 })}
         <Select id="admin-status" name="status" label="掲載状態" defaultValue={item?.status ?? "draft"}>
@@ -171,7 +171,17 @@ export function RestaurantEditor({ item, categories, token }: { item?: AdminRest
         </div>
         {error && <p role="alert">{error.message}</p>}
         {notice && <p role="status">{notice}</p>}
-        <Button type="submit" disabled={busy || lookingUp}>{busy ? "保存中…" : "保存する"}</Button>
+        <div className="admin-nav">
+          <Button type="submit" disabled={busy || lookingUp}>{busy ? "保存中…" : "保存する"}</Button>
+          {!item && (
+            <>
+              <Button type="button" variant="secondary" disabled={!saved || busy || Boolean(error)}
+                onClick={() => window.location.assign("/admin/restaurants/new")}>続けて登録</Button>
+              <Button type="button" variant="ghost" disabled={busy}
+                onClick={() => window.location.assign("/admin/restaurants")}>閉じる</Button>
+            </>
+          )}
+        </div>
       </form>
     </section>
   );

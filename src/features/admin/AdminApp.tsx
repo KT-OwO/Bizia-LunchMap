@@ -10,11 +10,19 @@ import { statusLabels } from "./admin-labels";
 
 const tokenKey = "lunchmap-local-admin-token";
 const isLocal = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+const menuItems = [
+  { href: "/admin/restaurants", label: "店舗一覧" },
+  { href: "/admin/restaurants/new", label: "店舗登録" },
+  { href: "/admin/posts", label: "投稿管理" },
+];
 
 export default function AdminApp() {
   const [token, setToken] = useState(() => isLocal ? sessionStorage.getItem(tokenKey) ?? "" : "");
   const session = useApi<{ authorized: boolean }>("/api/admin/session", { token });
-  const path = window.location.pathname.replace(/\/$/, "");
+  // Keep registration active when the editor replaces the URL after saving.
+  const [path] = useState(() => window.location.pathname.replace(/\/$/, ""));
+  const isEditing = path.startsWith("/admin/restaurants/") && path.endsWith("/edit");
+  const currentItem = isEditing ? undefined : menuItems.find((item) => item.href === path) ?? menuItems[0];
 
   function saveToken(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,14 +61,14 @@ export default function AdminApp() {
       {session.data?.authorized && (
         <>
           <nav className="admin-nav" aria-label="管理メニュー">
-            <a href="/admin/restaurants">店舗一覧</a>
-            <a href="/admin/restaurants/new">店舗登録</a>
-            <a href="/admin/posts">投稿管理</a>
+            {menuItems.map((item) => item === currentItem
+              ? <strong key={item.href} aria-current="page">{item.label}</strong>
+              : <a key={item.href} href={item.href}>{item.label}</a>)}
             {token && <Button type="button" size="s" variant="ghost" onClick={logoutLocal}>ログアウト</Button>}
           </nav>
           {path === "/admin/posts" ? <Moderation token={token} /> :
             path === "/admin/restaurants/new" ? <EditRoute token={token} /> :
-            path.startsWith("/admin/restaurants/") && path.endsWith("/edit") ? <EditRoute token={token} id={path.split("/")[3]} /> :
+            isEditing ? <EditRoute token={token} id={path.split("/")[3]} /> :
             <AdminRestaurantList token={token} />}
         </>
       )}
