@@ -2,12 +2,13 @@ import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useRef, us
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { api, jsonOptions, useApi } from "./api";
+import { posts, useCachedDetail } from "./detail-cache";
 import { DetailHeader } from "./DetailHeader";
-import { REVIEW_MAX_LENGTH, type PhotoGallery, type RestaurantDetailData, type ReviewPage } from "./types";
+import { REVIEW_MAX_LENGTH, type PhotoGallery, type RestaurantInfo, type ReviewPage } from "./types";
 
 type PostMode = "review" | "photo";
 
-export function RestaurantDetail({ item }: { item: RestaurantDetailData }) {
+export function RestaurantDetail({ item }: { item: RestaurantInfo }) {
   const [activeSection, setActiveSection] = useState<PostMode>("photo");
   const [postMode, setPostMode] = useState<PostMode>();
   const [photoPage, setPhotoPage] = useState(1);
@@ -89,7 +90,7 @@ function DetailScroll({ children }: { children: ReactNode }) {
   );
 }
 
-function DetailActions({ item }: { item: RestaurantDetailData }) {
+function DetailActions({ item }: { item: RestaurantInfo }) {
   const [copyStatus, setCopyStatus] = useState<"copied" | "manual">();
   const shareUrl = new URL("/", window.location.origin);
   shareUrl.searchParams.set("restaurant", item.id);
@@ -146,7 +147,7 @@ function DetailActions({ item }: { item: RestaurantDetailData }) {
   );
 }
 
-function PostDialog({ item, mode, onClose }: { item: RestaurantDetailData; mode: PostMode; onClose: () => void }) {
+function PostDialog({ item, mode, onClose }: { item: RestaurantInfo; mode: PostMode; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [body, setBody] = useState("");
   const [photo, setPhoto] = useState<{ file: File; preview: string } | null>(null);
@@ -241,11 +242,13 @@ function PostDialog({ item, mode, onClose }: { item: RestaurantDetailData; mode:
   );
 }
 
-type PublishedPostsProps = { item: RestaurantDetailData; page: number; setPage: (page: number) => void };
+type PublishedPostsProps = { item: RestaurantInfo; page: number; setPage: (page: number) => void };
 
 function RestaurantReviews({ item, page, setPage }: PublishedPostsProps) {
-  const result = useApi<ReviewPage>(page > 1 ? `/api/restaurants/${item.id}/reviews?page=${page}` : null);
-  const data = page === 1 ? item : result.data;
+  const first = useCachedDetail(posts, page === 1 ? item.id : null);
+  const later = useApi<ReviewPage>(page > 1 ? `/api/restaurants/${item.id}/reviews?page=${page}` : null);
+  const result = page === 1 ? first : later;
+  const data = result.data;
 
   return (
     <section aria-labelledby="reviews-menu">
@@ -267,8 +270,10 @@ function RestaurantReviews({ item, page, setPage }: PublishedPostsProps) {
 }
 
 function FoodPhotoGallery({ item, page, setPage }: PublishedPostsProps) {
-  const result = useApi<PhotoGallery>(page > 1 ? `/api/restaurants/${item.id}/photos?page=${page}` : null);
-  const gallery = page === 1 ? item : result.data;
+  const first = useCachedDetail(posts, page === 1 ? item.id : null);
+  const later = useApi<PhotoGallery>(page > 1 ? `/api/restaurants/${item.id}/photos?page=${page}` : null);
+  const result = page === 1 ? first : later;
+  const gallery = result.data;
 
   return (
     <section aria-labelledby="photos-menu">

@@ -1,7 +1,7 @@
 import { listAdminRestaurants, lookupAddress, requireAdmin, saveRestaurant } from "./admin";
 import { checkWriteOrigin, HttpError, json, missing, readJson, type Env } from "./http";
 import { cleanupPhotos, getPhoto, listReviewsForModeration, moderatePhoto, moderateReview, postPhoto, postReview, reviewPhotos } from "./posts";
-import { getAdminRestaurant, getCatalog, getPublishedPhotos, getPublishedRestaurant, getPublishedReviews, searchPublished } from "./restaurants";
+import { getAdminRestaurant, getCatalog, getPublishedDetails, getPublishedPhotos, getPublishedPosts, getPublishedRestaurant, getPublishedReviews, searchPublished } from "./restaurants";
 
 async function route(request: Request, url: URL, env: Env) {
   const [, apiPrefix, resource, id, action, extra] = url.pathname.split("/");
@@ -12,6 +12,8 @@ async function route(request: Request, url: URL, env: Env) {
 
   if (method === "GET" && resource === "areas" && !id) return json((await getCatalog(db)).areas);
   if (method === "GET" && resource === "categories" && !id) return json((await getCatalog(db)).categories);
+  if (method === "GET" && resource === "restaurant-details" && !id) return json(await getPublishedDetails(db, url.searchParams));
+  if (method === "GET" && resource === "restaurant-posts" && !id) return json(await getPublishedPosts(db, url.searchParams));
 
   if (resource === "restaurants") {
     if (method === "GET" && !id) return json(await searchPublished(db, url.searchParams));

@@ -7,10 +7,11 @@ import { Select } from "@/components/ui/Select";
 import { TextInput } from "@/components/ui/TextInput";
 import { ApiError, useApi } from "./api";
 import { categories } from "./categories";
+import { details, prefetchRestaurants, useCachedDetail } from "./detail-cache";
 import { MapPanel } from "./MapPanel";
 import { RestaurantDetail } from "./RestaurantDetail";
 import { budgetLabel } from "./search";
-import type { RestaurantDetailData, RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
+import type { RestaurantPage, RestaurantSummary, SearchFilters } from "./types";
 import { walkingLimits } from "./walking";
 
 const noRestaurants: RestaurantSummary[] = [];
@@ -80,7 +81,8 @@ export function LunchMap() {
   const page = results.data?.page ?? 1;
   const pageCount = results.data ? Math.ceil(results.data.total / results.data.pageSize) : 0;
   const selectedId = searchParams.get("restaurant");
-  const detail = useApi<RestaurantDetailData>(selectedId ? `/api/restaurants/${encodeURIComponent(selectedId)}` : null);
+  useEffect(prefetchRestaurants, []);
+  const detail = useCachedDetail(details, selectedId);
   const selected = detail.data ?? pageItems.find((item) => item.id === selectedId);
   const view = searchParams.get("view") === "list" ? "list" : "map";
 

@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { AdminRestaurant, BusinessDay, Catalog, PhotoGallery, PublishedReview, RestaurantDetailData, RestaurantPage, RestaurantSummary, ReviewPage } from "../features/restaurants/types";
+import type { AdminRestaurant, BusinessDay, Catalog, DetailPage, PhotoGallery, PublishedReview, RestaurantDetailData, RestaurantInfo, RestaurantPage, RestaurantPosts, RestaurantSummary, ReviewPage } from "../features/restaurants/types";
 import { BIZIA_LATITUDE, BIZIA_LONGITUDE, LATITUDE_METERS_SQUARED, LONGITUDE_METERS_SQUARED, WALK_METERS_PER_MINUTE, walkingMinutes } from "../features/restaurants/walking";
 import { invalid, missing, rows } from "./http";
 
@@ -124,8 +124,10 @@ function photoUrl(id: string) {
   return `/api/photos/${id}`;
 }
 
+const photoPageSize = 24;
+const reviewPageSize = 10;
+
 export async function getPublishedPhotos(db: D1Database, id: string, requestedPage = 1): Promise<PhotoGallery> {
-  const photoPageSize = 24;
   const found = await db.prepare(`SELECT (SELECT COUNT(*) FROM restaurant_photo_posts
     WHERE restaurant_id = r.id AND status = 'published') AS total FROM restaurants r WHERE r.id = ? AND r.status = 'published'`)
     .bind(id).first<{ total: number }>();
@@ -141,7 +143,6 @@ export async function getPublishedPhotos(db: D1Database, id: string, requestedPa
 }
 
 export async function getPublishedReviews(db: D1Database, id: string, requestedPage = 1): Promise<ReviewPage> {
-  const reviewPageSize = 10;
   const found = await db.prepare(`SELECT (SELECT COUNT(*) FROM restaurant_reviews p
     WHERE p.restaurant_id = r.id AND p.status = 'published') AS total
     FROM restaurants r WHERE r.id = ? AND r.status = 'published'`).bind(id).first<{ total: number }>();
@@ -153,32 +154,60 @@ export async function getPublishedReviews(db: D1Database, id: string, requestedP
   return { reviews, reviewTotal: found.total, reviewPage, reviewPageSize };
 }
 
-export async function getPublishedRestaurant(db: D1Database, id: string): Promise<RestaurantDetailData> {
+// Cursor pages cover every published restaurant, independently of the map's search filters.
+async function publishedPage<T extends { id: string }>(db: D1Database, params: URLSearchParams, fields: string, size: number) {
+  const id = params.get("id");
+  const records = await rows<T>(db, `SELECT ${fields} ${fromRestaurant}
+    WHERE r.status = 'published' AND r.id ${id !== null ? "=" : ">"} ? ORDER BY r.id LIMIT ?`,
+    id ?? params.get("after") ?? "", size + 1);
+  if (id !== null && !records.length) throw missing();
+  const next = records.length > size ? records[size - 1].id : null;
+  return { items: records.slice(0, size), next };
+}
+
+export async function getPublishedDetails(db: D1Database, params: URLSearchParams): Promise<DetailPage<RestaurantInfo>> {
   type DetailRow = SummaryRow & {
     address: string; description: string | null; checkedAt: string; phone: string | null; website: string | null;
-    openingHours: string | null; heroPhotoId: string | null;
+    openingHours: string | null; heroPhotoId: string | null; tagsJson: string;
   };
-  const record = await db.prepare(`SELECT ${summaryFields}, r.address, r.description, r.phone, r.website_url AS website,
+  const page = await publishedPage<DetailRow>(db, params, `${summaryFields}, r.address, r.description, r.phone, r.website_url AS website,
     r.checked_at AS checkedAt, r.opening_hours AS openingHours,
+    (SELECT json_group_array(name) FROM (SELECT name FROM restaurant_tags WHERE restaurant_id = r.id
+      ORDER BY display_order, name)) AS tagsJson,
     (SELECT p.id FROM restaurant_photo_posts p WHERE p.restaurant_id = r.id AND p.status = 'published'
-      ORDER BY p.created_at ASC, p.id LIMIT 1) AS heroPhotoId
-    ${fromRestaurant} WHERE r.id = ? AND r.status = 'published'`).bind(id).first<DetailRow>();
-  if (!record) throw missing();
-
-  const [days, reviews, gallery, tags] = await Promise.all([
-    getBusinessDays(db, id),
-    getPublishedReviews(db, id),
-    getPublishedPhotos(db, id),
-    getRestaurantTags(db, id),
-  ]);
-  const { address, description, checkedAt, phone, website, openingHours, heroPhotoId, ...summary } = record;
-  return {
-    ...toSummary(summary), address, description: description ?? "", checkedAt, hours: hoursText(days),
-    phone: phone ?? undefined, website: website ?? undefined, openingHours, tags,
+      ORDER BY p.created_at ASC, p.id LIMIT 1) AS heroPhotoId`, 100);
+  const items = page.items.map(({ address, description, checkedAt, phone, website, openingHours, heroPhotoId, tagsJson, ...summary }) => ({
+    ...toSummary(summary), address, description: description ?? "", checkedAt, openingHours,
+    phone: phone ?? undefined, website: website ?? undefined, tags: JSON.parse(tagsJson) as string[],
     heroPhotoUrl: heroPhotoId ? photoUrl(heroPhotoId) : null,
-    ...reviews,
-    ...gallery,
-  };
+  }));
+  return { items, next: page.next };
+}
+
+export async function getPublishedPosts(db: D1Database, params: URLSearchParams): Promise<DetailPage<RestaurantPosts>> {
+  type PostRow = { id: string; photoTotal: number; reviewTotal: number; photoIds: string; reviewsJson: string };
+  const page = await publishedPage<PostRow>(db, params, `r.id,
+    (SELECT COUNT(*) FROM restaurant_photo_posts WHERE restaurant_id = r.id AND status = 'published') AS photoTotal,
+    (SELECT json_group_array(id) FROM (SELECT id FROM restaurant_photo_posts
+      WHERE restaurant_id = r.id AND status = 'published' ORDER BY created_at DESC, id LIMIT ${photoPageSize})) AS photoIds,
+    (SELECT COUNT(*) FROM restaurant_reviews WHERE restaurant_id = r.id AND status = 'published') AS reviewTotal,
+    (SELECT json_group_array(json_object('id', id, 'body', body, 'createdAt', created_at)) FROM (
+      SELECT id, body, created_at FROM restaurant_reviews WHERE restaurant_id = r.id AND status = 'published'
+      ORDER BY created_at DESC, id LIMIT ${reviewPageSize})) AS reviewsJson`, 20);
+  const items = page.items.map(({ id, photoTotal, reviewTotal, photoIds, reviewsJson }) => ({
+    id, photoTotal, photoPage: 1, photoPageSize, reviewTotal, reviewPage: 1, reviewPageSize,
+    photos: (JSON.parse(photoIds) as string[]).map((id) => ({ id, url: photoUrl(id) })),
+    reviews: JSON.parse(reviewsJson) as PublishedReview[],
+  }));
+  return { items, next: page.next };
+}
+
+export async function getPublishedRestaurant(db: D1Database, id: string): Promise<RestaurantDetailData> {
+  const params = new URLSearchParams({ id });
+  const [details, posts, days] = await Promise.all([
+    getPublishedDetails(db, params), getPublishedPosts(db, params), getBusinessDays(db, id),
+  ]);
+  return { ...details.items[0], ...posts.items[0], hours: hoursText(days) };
 }
 
 export type AdminListItem = Pick<AdminRestaurant, "id" | "name" | "status" | "version">;

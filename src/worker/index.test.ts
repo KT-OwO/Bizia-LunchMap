@@ -82,6 +82,32 @@ const store = {
 };
 
 describe("LunchMap Worker", () => {
+  it("pages through all published details and first post pages independently of search", async () => {
+    const { call, env } = fixture();
+    const insert = env.my_app_db.prepare(`INSERT INTO restaurants
+      (id, name, area_id, address, latitude, longitude, status, checked_at)
+      VALUES (?, ?, 'kokura', 'Kokura', 33.88, 130.88, ?, '2026-01-01')`);
+    const ids = Array.from({ length: 101 }, () => crypto.randomUUID()).sort();
+    for (const id of ids) await insert.bind(id, id, "published").run();
+    const hidden = crypto.randomUUID();
+    await insert.bind(hidden, "Draft", "draft").run();
+    for (const endpoint of ["/api/restaurant-details", "/api/restaurant-posts"]) {
+      const seen: string[] = [];
+      let next = "";
+      do {
+        const page = await (await call(`${endpoint}?after=${next}&q=unmatched`)).json();
+        seen.push(...page.items.map(({ id }: { id: string }) => id));
+        next = page.next;
+      } while (next && seen.length <= ids.length);
+      expect(seen).toEqual(ids);
+      expect((await call(`${endpoint}?id=${hidden}`)).status).toBe(404);
+      expect(await (await call(`${endpoint}?id=${ids[100]}`)).json()).toMatchObject({ items: [{ id: ids[100] }], next: null });
+    }
+    const details = await (await call("/api/restaurant-details")).json();
+    expect(details.items[0]).not.toHaveProperty("reviews");
+    expect(details.items[0]).not.toHaveProperty("photos");
+  });
+
   it("keeps the search and admin categories in sync and filters by the new genres", async () => {
     const { call } = fixture();
     const catalog = await (await call("/api/categories")).json();
@@ -314,9 +340,12 @@ describe("LunchMap Worker", () => {
     expect((await call(photo)).status).toBe(404);
     expect((await (await call(detail)).json()).heroPhotoUrl).toBeNull();
     expect((await call(moderation)).status).toBe(401);
-    expect((await call(moderation, "GET", undefined, true)).status).toBe(200);
+    const preview = await call(moderation, "GET", undefined, true);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("Cache-Control")).toBe("no-store");
     expect((await call(moderation, "PATCH", { status: "published" }, true)).status).toBe(200);
     const publicPhoto = await call(photo);
+    expect(publicPhoto.headers.get("Cache-Control")).toBe("private, max-age=86400");
     expect(publicPhoto.headers.get("X-Robots-Tag")).toBe("noindex");
     expect(publicPhoto.headers.get("Content-Type")).toBe("image/png");
     expect(Buffer.from(await publicPhoto.arrayBuffer())).toEqual(png);

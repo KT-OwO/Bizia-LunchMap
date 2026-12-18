@@ -1,6 +1,6 @@
 import { apiHeaders, HttpError, invalid, json, missing, readBytes, rows, type Env } from "./http";
 import { imageType } from "./image-type";
-import { REVIEW_MAX_LENGTH } from "../features/restaurants/types";
+import { DETAIL_CACHE_SECONDS, REVIEW_MAX_LENGTH } from "../features/restaurants/types";
 
 export const photoLimit = 5 * 1024 * 1024;
 
@@ -72,10 +72,11 @@ export async function getPhoto(env: Env, id: string, admin = false) {
   if (!photo) throw missing();
   const object = await env.FOOD_PHOTOS.get(photo.key);
   if (!object) throw missing();
-  // Keeping the response uncached lets removal or unpublishing take effect on the next request.
+  // Only published images may be reused by the visitor's browser. Never cache moderation previews.
   // Cloudflare and DOM typings describe the same runtime stream with different interfaces.
   return new Response(object.body as unknown as ReadableStream<Uint8Array>, {
-    headers: { ...apiHeaders, "Content-Type": photo.contentType, ETag: object.httpEtag },
+    headers: { ...apiHeaders, "Cache-Control": admin ? "no-store" : `private, max-age=${DETAIL_CACHE_SECONDS}`,
+      "Content-Type": photo.contentType, ETag: object.httpEtag },
   });
 }
 

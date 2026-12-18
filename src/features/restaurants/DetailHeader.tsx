@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { RestaurantDetailData } from "./types";
+import type { RestaurantInfo } from "./types";
 
-export function DetailHeader({ item }: { item: RestaurantDetailData }) {
+export function DetailHeader({ item }: { item: RestaurantInfo }) {
   const header = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null);
   const [heightPercent, setHeightPercent] = useState(0);
